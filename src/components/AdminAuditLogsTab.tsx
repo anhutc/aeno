@@ -45,12 +45,11 @@ import { AuditLog, Debtor, Transaction, PartySplit, AppSettings } from '../types
 import { formatVND } from '../utils/vietqr';
 import { triggerHaptic } from '../utils/haptic';
 import {
-  syncViaAppsScript,
   exportGoogleSheetsCsvFile,
   GOOGLE_APPS_SCRIPT_TEMPLATE,
 } from '../services/googleSheetsService';
 import { clearAuditLogs, getAuditEnvironmentContext, isAutoSyncAuditLog } from '../utils/storage';
-import { apiClearRemoteAuditLogs } from '../utils/api';
+import { apiClearRemoteAuditLogs, apiSyncAllNow } from '../utils/api';
 import { LedgerWaveBars } from './DataPulseLoader';
 
 interface AdminAuditLogsTabProps {
@@ -180,6 +179,13 @@ const METADATA_LABELS: Record<string, string> = {
   error: 'Chi tiết lỗi',
   amount: 'Số tiền',
   silent: 'Chạy nền im lặng',
+  targetUrl: 'Đường dẫn đích',
+  isManual: 'Đồng bộ thủ công',
+  version: 'Phiên bản',
+  contactChannel: 'Kênh liên hệ',
+  contactPhone: 'SĐT liên hệ',
+  qrTemplate: 'Mẫu VietQR',
+  hiddenPin: 'Ẩn mã PIN',
 };
 
 const ENVIRONMENT_KEYS = new Set([
@@ -217,6 +223,11 @@ const ENVIRONMENT_KEYS = new Set([
   'verificationHash',
   'method',
   'filename',
+  'targetUrl',
+  'isManual',
+  'version',
+  'contactChannel',
+  'qrTemplate',
 ]);
 
 const MONEY_KEYS = new Set([
@@ -457,28 +468,30 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
 
     setIsSyncingSheets(true);
     try {
-      const result = await syncViaAppsScript(
-        {
-          debtors,
-          transactions,
-          parties,
-          settings,
-          auditLogs: visibleAuditLogs,
-        },
-        settings.googleAppsScriptUrl,
-        { skipAuditLog: true }
-      );
+      const result = await apiSyncAllNow({
+        debtors,
+        transactions,
+        parties,
+        settings,
+        mode: 'SMART',
+        skipAuditLog: true,
+      });
 
-      const updatedSettings: AppSettings = {
-        ...settings,
-        googleSheetId: result.spreadsheetId,
-        googleSheetUrl: result.spreadsheetUrl,
-        lastGoogleSheetSyncAt: result.updatedAt,
-      };
-      await onSaveSettings(updatedSettings);
+      if (!result.success) {
+        showToast(result.message || 'Lỗi khi đồng bộ lên Google Sheets', 'info');
+        return;
+      }
+
+      if (result.settings) {
+        await onSaveSettings({
+          ...settings,
+          ...result.settings,
+          lastGoogleSheetSyncAt: result.syncedAt || result.settings.lastGoogleSheetSyncAt || new Date().toISOString(),
+        });
+      }
 
       showToast(
-        'Đã đồng bộ toàn bộ 5 Tab (Công Nợ, Giao Dịch, Chia Bill, Nhật Ký, Cài Đặt) sang Google Sheets!',
+        'Đã đồng bộ tức thì 2 chiều toàn bộ 5 Tab (Công Nợ, Giao Dịch, Chia Bill, Nhật Ký, Cài Đặt) với Google Sheets!',
         'success'
       );
     } catch (err: any) {

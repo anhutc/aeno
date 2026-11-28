@@ -46,7 +46,7 @@ import {
 } from 'lucide-react';
 import { Debtor, Transaction, PartySplit, AppSettings } from '../types';
 import { formatVND } from '../utils/vietqr';
-import { getDebtorBalance } from '../utils/storage';
+import { getDebtorBalance, recordAuditLog } from '../utils/storage';
 import { triggerHaptic } from '../utils/haptic';
 import { AnimatedCounter } from './AnimatedCounter';
 import { LookupGuideModal } from './LookupGuideModal';
@@ -325,6 +325,23 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     setCopiedPinId(debtor.id);
     showToast(`Đã sao chép mật khẩu "${debtor.pin}" của ${debtor.name}`, 'success');
     setTimeout(() => setCopiedPinId(null), 2000);
+    const bal = getDebtorBalance(debtor.id, transactions);
+    recordAuditLog({
+      action: 'SHARE_REMINDER',
+      actor: 'Chủ Sổ (Admin)',
+      title: `Sao chép mã PIN của ${debtor.name}`,
+      description: `Chủ sổ đã sao chép nhanh mã PIN (${debtor.pin}) của "${debtor.name}" trên danh sách tổng quan (Dư nợ: ${formatVND(bal)}).`,
+      debtorId: debtor.id,
+      debtorName: debtor.name,
+      amount: bal !== 0 ? Math.abs(bal) : undefined,
+      beforeState: `Hồ sơ ${debtor.name}`,
+      afterState: `Đã sao chép mã PIN (${debtor.pin})`,
+      changes: [
+        { fieldLabel: 'Mã PIN đã chép', before: '-', after: debtor.pin },
+        { fieldLabel: 'Dư nợ hiện tại', before: '-', after: formatVND(bal) },
+      ],
+      metadata: { pin: debtor.pin, balance: bal },
+    });
   };
 
   // --- TAB 2: State & Calculations for Lịch Sử Toàn Bộ Biến Động ---
@@ -517,6 +534,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   href={settings.googleSheetUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    recordAuditLog({
+                      action: 'CLOUD_SYNC',
+                      actor: 'Chủ Sổ (Admin)',
+                      title: 'Mở file Google Sheets trực tiếp',
+                      description: 'Chủ sổ đã bấm mở bảng tính Google Sheets liên kết từ trang tổng quan.',
+                      beforeState: 'Trang tổng quan sổ nợ',
+                      afterState: 'Đã mở Google Sheets trong tab mới',
+                      metadata: { targetUrl: settings.googleSheetUrl },
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-all shadow-2xs"
                   title="Mở Google Sheets trên Google Drive"
                 >

@@ -40,6 +40,7 @@ import {
   clearMemorySettings,
   getAuditEnvironmentContext,
 } from './storage';
+import { publishLocalSyncSignal } from './realtimeSync';
 
 // In-memory ONLY storage for active owner token & connection URL (never persisted to localStorage)
 let memoryOwnerToken: string | null = null;
@@ -357,6 +358,9 @@ export async function loginOwner(
     return { success: false, message: 'Vui lòng nhập mật khẩu quản lý' };
   }
 
+  const clientAuditLogId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clientEnv = getAuditEnvironmentContext();
+
   const recordOwnerLoginSuccess = (
     authChannel: string,
     usedMethod: string,
@@ -364,11 +368,13 @@ export async function loginOwner(
       clientMeta?: LoginClientMeta;
       authLatencyMs?: number;
       loginStats?: { debtorsCount?: number; transactionsCount?: number; partiesCount?: number };
+      auditLogId?: string;
+      skipRemoteSync?: boolean;
     }
   ) => {
     try {
       const currentSettings = loadSettings();
-      const env = getAuditEnvironmentContext();
+      const env = clientEnv;
       const dCount = extra?.loginStats?.debtorsCount ?? loadDebtors().length;
       const tCount = extra?.loginStats?.transactionsCount ?? loadTransactions().length;
       const pCount = extra?.loginStats?.partiesCount ?? loadParties().length;
@@ -376,38 +382,44 @@ export async function loginOwner(
       const locStr = extra?.clientMeta?.locationHint || '';
       const latencyStr = typeof extra?.authLatencyMs === 'number' ? `${extra.authLatencyMs} ms` : undefined;
 
-      recordAuditLog({
-        action: methodHint === 'FACE_ID' ? 'BIOMETRIC_AUTH' : 'LOGIN_SUCCESS',
-        actor: `Chủ Sổ (${currentSettings.ownerName || 'Admin'})`,
-        title: methodHint === 'FACE_ID' ? 'Đăng nhập quản trị bằng FaceID / Vân tay' : 'Đăng nhập quản trị thành công',
-        description: `Chủ sổ "${currentSettings.ownerName || 'Admin'}" xác thực thành công qua ${usedMethod} (${authChannel}). IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}${env.appMode ? ` (${env.appMode})` : ''}. Quy mô sổ: ${dCount} người nợ, ${tCount} giao dịch, ${pCount} cuộc chia bill.`,
-        beforeState: 'Chưa đăng nhập (Phiên khóa)',
-        afterState: `Đã mở khóa phiên quản trị qua ${usedMethod} · IP ${ipStr}${locStr ? ` (${locStr})` : ''}`,
-        changes: [
-          { fieldLabel: 'Phương thức xác thực', before: 'Chưa xác thực', after: usedMethod },
-          { fieldLabel: 'Kênh kiểm tra', before: '-', after: authChannel },
-          { fieldLabel: 'Địa chỉ IP', before: '-', after: ipStr },
-          ...(locStr ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: locStr }] : []),
-          { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${env.device || 'Không rõ'} (${env.appMode || 'Web'})` },
-          ...(env.timezone ? [{ fieldLabel: 'Múi giờ & Màn hình', before: '-', after: `${env.timezone}${env.screenResolution ? ` · ${env.screenResolution}` : ''}` }] : []),
-          ...(env.networkInfo ? [{ fieldLabel: 'Kết nối mạng', before: '-', after: env.networkInfo }] : []),
-          ...(latencyStr ? [{ fieldLabel: 'Độ trễ xác thực', before: '-', after: latencyStr }] : []),
-          { fieldLabel: 'Quy mô dữ liệu sổ', before: '-', after: `${dCount} người nợ · ${tCount} GD · ${pCount} cuộc vui` },
-        ],
-        metadata: {
-          authChannel,
-          loginMethod: usedMethod,
-          ownerName: currentSettings.ownerName || 'Chủ Sổ',
-          debtorsCount: dCount,
-          transactionsCount: tCount,
-          partiesCount: pCount,
-          clientIp: ipStr,
-          ...(locStr ? { locationHint: locStr } : {}),
-          ...(typeof extra?.authLatencyMs === 'number' ? { authLatencyMs: extra.authLatencyMs } : {}),
-          ...(extra?.clientMeta?.serverOrigin ? { serverOrigin: extra.clientMeta.serverOrigin } : {}),
-          ...(extra?.clientMeta?.serverTime ? { serverTime: extra.clientMeta.serverTime } : {}),
+      recordAuditLog(
+        {
+          action: methodHint === 'FACE_ID' ? 'BIOMETRIC_AUTH' : 'LOGIN_SUCCESS',
+          actor: `Chủ Sổ (${currentSettings.ownerName || 'Admin'})`,
+          title: methodHint === 'FACE_ID' ? 'Đăng nhập quản trị bằng FaceID / Vân tay' : 'Đăng nhập quản trị thành công',
+          description: `Chủ sổ "${currentSettings.ownerName || 'Admin'}" xác thực thành công qua ${usedMethod} (${authChannel}). IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}${env.appMode ? ` (${env.appMode})` : ''}. Quy mô sổ: ${dCount} người nợ, ${tCount} giao dịch, ${pCount} cuộc chia bill.`,
+          beforeState: 'Chưa đăng nhập (Phiên khóa)',
+          afterState: `Đã mở khóa phiên quản trị qua ${usedMethod} · IP ${ipStr}${locStr ? ` (${locStr})` : ''}`,
+          changes: [
+            { fieldLabel: 'Phương thức xác thực', before: 'Chưa xác thực', after: usedMethod },
+            { fieldLabel: 'Kênh kiểm tra', before: '-', after: authChannel },
+            { fieldLabel: 'Địa chỉ IP', before: '-', after: ipStr },
+            ...(locStr ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: locStr }] : []),
+            { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${env.device || 'Không rõ'} (${env.appMode || 'Web'})` },
+            ...(env.timezone ? [{ fieldLabel: 'Múi giờ & Màn hình', before: '-', after: `${env.timezone}${env.screenResolution ? ` · ${env.screenResolution}` : ''}` }] : []),
+            ...(env.networkInfo ? [{ fieldLabel: 'Kết nối mạng', before: '-', after: env.networkInfo }] : []),
+            ...(latencyStr ? [{ fieldLabel: 'Độ trễ xác thực', before: '-', after: latencyStr }] : []),
+            { fieldLabel: 'Quy mô dữ liệu sổ', before: '-', after: `${dCount} người nợ · ${tCount} GD · ${pCount} cuộc vui` },
+          ],
+          metadata: {
+            authChannel,
+            loginMethod: usedMethod,
+            ownerName: currentSettings.ownerName || 'Chủ Sổ',
+            debtorsCount: dCount,
+            transactionsCount: tCount,
+            partiesCount: pCount,
+            clientIp: ipStr,
+            ...(locStr ? { locationHint: locStr } : {}),
+            ...(typeof extra?.authLatencyMs === 'number' ? { authLatencyMs: extra.authLatencyMs } : {}),
+            ...(extra?.clientMeta?.serverOrigin ? { serverOrigin: extra.clientMeta.serverOrigin } : {}),
+            ...(extra?.clientMeta?.serverTime ? { serverTime: extra.clientMeta.serverTime } : {}),
+          },
         },
-      });
+        {
+          ...(extra?.auditLogId ? { id: extra.auditLogId } : {}),
+          skipRemoteSync: Boolean(extra?.skipRemoteSync),
+        }
+      );
     } catch (err) {
       console.warn('Login success log notice:', err);
     }
@@ -428,7 +440,12 @@ export async function loginOwner(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ password: cleanPass }),
+      body: JSON.stringify({
+        password: cleanPass,
+        ...(methodHint ? { methodHint } : {}),
+        auditLogId: clientAuditLogId,
+        clientEnv,
+      }),
     });
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -461,6 +478,8 @@ export async function loginOwner(
           clientMeta: serverClientMeta,
           authLatencyMs: serverLatencyMs,
           loginStats: data.loginStats,
+          auditLogId: typeof data.auditLogId === 'string' ? data.auditLogId : clientAuditLogId,
+          skipRemoteSync: Boolean(data.auditLogId),
         });
         return {
           success: true,
@@ -558,6 +577,9 @@ export function endClientMutation(): void {
   _inFlightMutationCount = Math.max(0, _inFlightMutationCount - 1);
   _mutationSeq++;
   _lastMutationAt = Date.now();
+  if (_inFlightMutationCount === 0) {
+    publishLocalSyncSignal('all');
+  }
 }
 
 export function hasInFlightMutation(): boolean {
@@ -938,11 +960,34 @@ export async function apiSaveDebtor(
       });
       return { success: false, message: errMsg };
     }
+    const errMsg = sanitizeClientError(errorMessage, 'Không thể lưu người nợ lên máy chủ');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi lưu người nợ',
+      description: `Không thể lưu thông tin "${debtor.name}": ${errMsg}`,
+      debtorId: targetId,
+      debtorName: debtor.name,
+      beforeState: debtorBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+      changes: [{ fieldLabel: 'Kết quả thao tác', before: 'Đang lưu', after: `Lỗi: ${errMsg}` }],
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
+    const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu người nợ. Vui lòng thử lại.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi lưu người nợ',
+      description: `Không thể lưu "${debtor.name}": ${errMsg}`,
+      debtorId: targetId,
+      debtorName: debtor.name,
+      beforeState: debtorBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu người nợ. Vui lòng thử lại.'),
+      message: errMsg,
     };
   } finally {
     endClientMutation();
@@ -1036,6 +1081,16 @@ export async function apiDeleteDebtor(
   } catch (err: any) {
     rollbackDelete();
     const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi xóa người nợ. Dữ liệu đã được giữ nguyên.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi xóa người nợ',
+      description: `Không thể xóa "${debtorToDelete?.name || id}": ${errMsg}`,
+      debtorId: id,
+      debtorName: debtorToDelete?.name,
+      beforeState: debtorDeleteBeforeState,
+      afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
+    });
     return { success: false, debtors: prevDebtors, transactions: prevTxs, message: errMsg };
   } finally {
     endClientMutation();
@@ -1204,6 +1259,17 @@ export async function apiSaveTransaction(
     } catch {
       // ignore
     }
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi ghi nhận giao dịch',
+      description: `Không thể lưu giao dịch cho "${debtorName}": ${errorMessage}`,
+      debtorId: tx.debtorId,
+      debtorName,
+      amount: tx.amount,
+      beforeState: txBeforeState,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
     try {
@@ -1211,9 +1277,21 @@ export async function apiSaveTransaction(
     } catch {
       // ignore
     }
+    const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu giao dịch. Vui lòng thử lại.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi ghi nhận giao dịch',
+      description: `Không thể lưu giao dịch cho "${debtorName}": ${errMsg}`,
+      debtorId: tx.debtorId,
+      debtorName,
+      amount: tx.amount,
+      beforeState: txBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu giao dịch. Vui lòng thử lại.'),
+      message: errMsg,
     };
   } finally {
     endClientMutation();
@@ -1389,12 +1467,35 @@ export async function apiUpdateTransaction(
       return { success: false, message: errMsg };
     }
     saveTransactions(prevAllTxs);
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi cập nhật giao dịch',
+      description: `Không thể cập nhật giao dịch: ${errorMessage}`,
+      debtorId: tx.debtorId,
+      debtorName: newDebtorObj?.name,
+      amount: tx.amount,
+      beforeState: txBeforeState,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
     saveTransactions(prevAllTxs);
+    const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi cập nhật giao dịch');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi cập nhật giao dịch',
+      description: `Không thể cập nhật giao dịch: ${errMsg}`,
+      debtorId: tx.debtorId,
+      debtorName: newDebtorObj?.name,
+      amount: tx.amount,
+      beforeState: txBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Lỗi kết nối khi cập nhật giao dịch'),
+      message: errMsg,
     };
   } finally {
     endClientMutation();
@@ -1509,6 +1610,17 @@ export async function apiDeleteTransaction(
   } catch (err: any) {
     rollbackDelete();
     const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi xóa giao dịch. Dữ liệu đã được giữ nguyên.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi xóa giao dịch',
+      description: `Không thể xóa giao dịch: ${errMsg}`,
+      debtorId: oldTx?.debtorId,
+      debtorName: debtorObj?.name,
+      amount: oldTx?.amount,
+      beforeState: deleteBeforeState,
+      afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
+    });
     return { success: false, transactions: prevAllTxs, message: errMsg };
   } finally {
     endClientMutation();
@@ -1654,12 +1766,31 @@ export async function apiSavePartySplit(
       return { success: false, message: errMsg };
     }
     rollbackSave();
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi tạo cuộc chia tiền',
+      description: `Không thể tạo cuộc chia bill "${newParty.name}": ${errorMessage}`,
+      amount: newParty.totalAmount,
+      beforeState: partyBeforeState,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
     rollbackSave();
+    const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu chia tiền');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi tạo cuộc chia tiền',
+      description: `Không thể tạo cuộc chia bill "${newParty.name}": ${errMsg}`,
+      amount: newParty.totalAmount,
+      beforeState: partyBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Lỗi kết nối khi lưu chia tiền'),
+      message: errMsg,
     };
   } finally {
     endClientMutation();
@@ -1751,6 +1882,15 @@ export async function apiDeletePartySplit(
   } catch (err: any) {
     rollbackDelete();
     const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi xóa cuộc chia tiền. Dữ liệu đã được giữ nguyên.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi xóa cuộc chia tiền',
+      description: `Không thể xóa cuộc chia bill "${oldParty?.name || partyId}": ${errMsg}`,
+      amount: oldParty?.totalAmount,
+      beforeState: partyDeleteBeforeState,
+      afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
+    });
     return { success: false, parties: prevParties, transactions: prevTxs, message: errMsg };
   } finally {
     endClientMutation();
@@ -1948,12 +2088,31 @@ export async function apiUpdatePartySplit(
       return { success: false, message: errMsg };
     }
     rollbackUpdate();
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi sửa cuộc chia tiền',
+      description: `Không thể cập nhật cuộc chia bill "${updatedParty.name}": ${errorMessage}`,
+      amount: updatedParty.totalAmount,
+      beforeState: partyUpdateBeforeState,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
     rollbackUpdate();
+    const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi cập nhật chia tiền');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối khi sửa cuộc chia tiền',
+      description: `Không thể cập nhật cuộc chia bill "${updatedParty.name}": ${errMsg}`,
+      amount: updatedParty.totalAmount,
+      beforeState: partyUpdateBeforeState,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Lỗi kết nối khi cập nhật chia tiền'),
+      message: errMsg,
     };
   } finally {
     endClientMutation();
@@ -2080,15 +2239,37 @@ export async function apiSaveSettings(
       if (oldSettings.googleAppsScriptUrl !== undefined) {
         setMemoryAppsScriptUrl(oldSettings.googleAppsScriptUrl);
       }
+      const errMsg = sanitizeClientError(data.message, 'Không thể lưu cài đặt lúc này.');
+      if (settingsChanges.length > 0) {
+        recordAuditLog({
+          action: 'OPERATION_FAILED',
+          actor: 'Chủ Sổ (Admin)',
+          title: 'Lỗi lưu cài đặt hệ thống',
+          description: `Không thể lưu ${settingsChanges.length} thay đổi cài đặt: ${errMsg}`,
+          beforeState: settingsBeforeState,
+          afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
+          changes: [{ fieldLabel: 'Kết quả lưu cài đặt', before: 'Đang lưu', after: `Lỗi: ${errMsg}` }],
+        });
+      }
       return {
         success: false,
         settings: oldSettings,
-        message: sanitizeClientError(data.message, 'Không thể lưu cài đặt lúc này.'),
+        message: errMsg,
       };
     }
     saveSettings(oldSettings);
     if (oldSettings.googleAppsScriptUrl !== undefined) {
       setMemoryAppsScriptUrl(oldSettings.googleAppsScriptUrl);
+    }
+    if (settingsChanges.length > 0) {
+      recordAuditLog({
+        action: 'OPERATION_FAILED',
+        actor: 'Chủ Sổ (Admin)',
+        title: 'Lỗi lưu cài đặt hệ thống',
+        description: `Không thể lưu cài đặt lên máy chủ: ${errorMessage}`,
+        beforeState: settingsBeforeState,
+        afterState: `Thất bại: ${errorMessage}`,
+      });
     }
     return {
       success: false,
@@ -2101,7 +2282,18 @@ export async function apiSaveSettings(
     if (oldSettings.googleAppsScriptUrl !== undefined) {
       setMemoryAppsScriptUrl(oldSettings.googleAppsScriptUrl);
     }
-    return { success: false, settings: oldSettings, message: 'Lỗi kết nối khi lưu cài đặt. Vui lòng thử lại.' };
+    const errMsg = 'Lỗi kết nối khi lưu cài đặt. Vui lòng thử lại.';
+    if (settingsChanges.length > 0) {
+      recordAuditLog({
+        action: 'OPERATION_FAILED',
+        actor: 'Chủ Sổ (Admin)',
+        title: 'Lỗi kết nối khi lưu cài đặt',
+        description: `Không thể lưu cài đặt lên máy chủ: ${sanitizeClientError(err?.message, errMsg)}`,
+        beforeState: settingsBeforeState,
+        afterState: 'Thất bại: Mất kết nối',
+      });
+    }
+    return { success: false, settings: oldSettings, message: errMsg };
   } finally {
     endClientMutation();
   }
@@ -2125,16 +2317,18 @@ export async function apiGuestLookup(
   const cleanPin = pin.trim();
   const cleanPinLower = cleanPin.toLowerCase();
   const isSilent = Boolean(options?.silent);
+  const clientAuditLogId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clientEnv = isSilent ? undefined : getAuditEnvironmentContext();
 
   const recordLookupAudit = (
     debtor: Debtor,
     txs: Transaction[] = [],
     source: string,
-    extra?: { clientMeta?: LoginClientMeta; authLatencyMs?: number }
+    extra?: { clientMeta?: LoginClientMeta; authLatencyMs?: number; auditLogId?: string; skipRemoteSync?: boolean }
   ) => {
     if (isSilent) return;
     try {
-      const env = getAuditEnvironmentContext();
+      const env = clientEnv || getAuditEnvironmentContext();
       const stats = getDebtorAuditStats(debtor.id, txs);
       const balanceStr = fmtMoney(stats.balance);
       const safePin = (debtor.pin || cleanPin).trim();
@@ -2163,34 +2357,40 @@ export async function apiGuestLookup(
         { fieldLabel: 'Tổng nợ / Đã trả', before: '-', after: `Nợ ${fmtMoney(stats.addTotal)} · Đã trả ${fmtMoney(stats.subTotal)} · ${settledStatus}` },
       ];
 
-      recordAuditLog({
-        action: 'GUEST_LOOKUP',
-        actor: `Khách: ${debtor.name}`,
-        title: `Khách tra cứu sổ nợ: ${debtor.name}`,
-        description: `Khách "${debtor.name}" đã tra cứu bảng đối soát (PIN: ${safePin}, Nguồn: ${source}). IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}. Dư nợ hiện tại: ${balanceStr} qua ${stats.txCount} giao dịch (Tổng vay ${fmtMoney(stats.addTotal)}, đã trả ${fmtMoney(stats.subTotal)}).`,
-        debtorId: debtor.id,
-        debtorName: debtor.name,
-        amount: stats.balance,
-        beforeState: lookupBeforeState,
-        afterState: lookupAfterState,
-        changes: lookupChanges,
-        metadata: {
-          pin: safePin,
-          source,
-          balance: stats.balance,
-          totalAdd: stats.addTotal,
-          totalSub: stats.subTotal,
-          txCount: stats.txCount,
-          splitCount: stats.splitCount,
-          settledStatus,
-          ...(latestTxDate ? { latestTxDate } : {}),
-          clientIp: ipStr,
-          ...(locStr ? { locationHint: locStr } : {}),
-          ...(typeof extra?.authLatencyMs === 'number' ? { authLatencyMs: extra.authLatencyMs } : {}),
-          ...(extra?.clientMeta?.serverOrigin ? { serverOrigin: extra.clientMeta.serverOrigin } : {}),
-          lookupTime: new Date().toISOString(),
+      recordAuditLog(
+        {
+          action: 'GUEST_LOOKUP',
+          actor: `Khách: ${debtor.name}`,
+          title: `Khách tra cứu sổ nợ: ${debtor.name}`,
+          description: `Khách "${debtor.name}" đã tra cứu bảng đối soát (PIN: ${safePin}, Nguồn: ${source}). IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}. Dư nợ hiện tại: ${balanceStr} qua ${stats.txCount} giao dịch (Tổng vay ${fmtMoney(stats.addTotal)}, đã trả ${fmtMoney(stats.subTotal)}).`,
+          debtorId: debtor.id,
+          debtorName: debtor.name,
+          amount: stats.balance,
+          beforeState: lookupBeforeState,
+          afterState: lookupAfterState,
+          changes: lookupChanges,
+          metadata: {
+            pin: safePin,
+            source,
+            balance: stats.balance,
+            totalAdd: stats.addTotal,
+            totalSub: stats.subTotal,
+            txCount: stats.txCount,
+            splitCount: stats.splitCount,
+            settledStatus,
+            ...(latestTxDate ? { latestTxDate } : {}),
+            clientIp: ipStr,
+            ...(locStr ? { locationHint: locStr } : {}),
+            ...(typeof extra?.authLatencyMs === 'number' ? { authLatencyMs: extra.authLatencyMs } : {}),
+            ...(extra?.clientMeta?.serverOrigin ? { serverOrigin: extra.clientMeta.serverOrigin } : {}),
+            lookupTime: new Date().toISOString(),
+          },
         },
-      });
+        {
+          ...(extra?.auditLogId ? { id: extra.auditLogId } : {}),
+          skipRemoteSync: Boolean(extra?.skipRemoteSync),
+        }
+      );
     } catch (err) {
       console.warn('recordLookupAudit error:', err);
     }
@@ -2207,7 +2407,11 @@ export async function apiGuestLookup(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ pin: cleanPin, ...(options?.fresh ? { fresh: true } : {}) }),
+      body: JSON.stringify({
+        pin: cleanPin,
+        ...(options?.fresh ? { fresh: true } : {}),
+        ...(isSilent ? { silent: true } : { auditLogId: clientAuditLogId, clientEnv }),
+      }),
     });
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -2220,6 +2424,8 @@ export async function apiGuestLookup(
         recordLookupAudit(data.debtor, data.transactions || [], 'Cloud Server', {
           clientMeta: serverClientMeta,
           authLatencyMs: serverLatencyMs,
+          auditLogId: typeof data.auditLogId === 'string' ? data.auditLogId : clientAuditLogId,
+          skipRemoteSync: Boolean(data.auditLogId),
         });
         return {
           success: true,
@@ -2247,31 +2453,37 @@ export async function apiGuestLookup(
       }
       if (res.status === 404 || res.status === 400) {
         if (!isSilent) {
-          const env = getAuditEnvironmentContext();
+          const env = clientEnv || getAuditEnvironmentContext();
           const maskedPin = cleanPin.length > 2 ? `${cleanPin.slice(0, 1)}***${cleanPin.slice(-1)}` : '***';
           const ipStr = serverClientMeta?.clientIp || 'Không xác định';
           const locStr = serverClientMeta?.locationHint || '';
-          recordAuditLog({
-            action: 'LOOKUP_FAILED',
-            actor: 'Khách vãng lai',
-            title: 'Khách tra cứu / đăng nhập sai mã',
-            description: `Nhập mã không hợp lệ "${maskedPin}" (${cleanPin.length} ký tự) · IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}.`,
-            beforeState: 'Chưa xác thực',
-            afterState: `Từ chối xem thông tin (Sai mã PIN · IP ${ipStr})`,
-            changes: [
-              { fieldLabel: 'Kết quả tra cứu', before: 'Chờ nhập mã', after: `Không khớp (${maskedPin}, ${cleanPin.length} ký tự)` },
-              { fieldLabel: 'Địa chỉ IP', before: '-', after: ipStr },
-              ...(locStr ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: locStr }] : []),
-              { fieldLabel: 'Thiết bị & Mạng', before: '-', after: `${env.device || 'Không rõ'} · ${env.networkInfo || 'Online'}` },
-            ],
-            metadata: {
-              maskedInput: maskedPin,
-              inputLength: cleanPin.length,
-              clientIp: ipStr,
-              ...(locStr ? { locationHint: locStr } : {}),
-              ...(typeof serverLatencyMs === 'number' ? { authLatencyMs: serverLatencyMs } : {}),
+          recordAuditLog(
+            {
+              action: 'LOOKUP_FAILED',
+              actor: 'Khách vãng lai',
+              title: 'Khách tra cứu / đăng nhập sai mã',
+              description: `Nhập mã không hợp lệ "${maskedPin}" (${cleanPin.length} ký tự) · IP: ${ipStr}${locStr ? ` (${locStr})` : ''} · Thiết bị: ${env.device || 'Web'}.`,
+              beforeState: 'Chưa xác thực',
+              afterState: `Từ chối xem thông tin (Sai mã PIN · IP ${ipStr})`,
+              changes: [
+                { fieldLabel: 'Kết quả tra cứu', before: 'Chờ nhập mã', after: `Không khớp (${maskedPin}, ${cleanPin.length} ký tự)` },
+                { fieldLabel: 'Địa chỉ IP', before: '-', after: ipStr },
+                ...(locStr ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: locStr }] : []),
+                { fieldLabel: 'Thiết bị & Mạng', before: '-', after: `${env.device || 'Không rõ'} · ${env.networkInfo || 'Online'}` },
+              ],
+              metadata: {
+                maskedInput: maskedPin,
+                inputLength: cleanPin.length,
+                clientIp: ipStr,
+                ...(locStr ? { locationHint: locStr } : {}),
+                ...(typeof serverLatencyMs === 'number' ? { authLatencyMs: serverLatencyMs } : {}),
+              },
             },
-          });
+            {
+              id: typeof data.auditLogId === 'string' ? data.auditLogId : clientAuditLogId,
+              skipRemoteSync: Boolean(data.auditLogId),
+            }
+          );
         }
         return {
           success: false,
@@ -2305,7 +2517,10 @@ export async function apiGuestLookup(
       const allTxs = loadTransactions();
       const debtorTxs = allTxs.filter((tx) => tx.debtorId === found.id);
       const settings = loadSettings();
-      recordLookupAudit(found, debtorTxs, 'Bộ nhớ cục bộ (Offline)');
+      recordLookupAudit(found, debtorTxs, 'Bộ nhớ cục bộ (Offline)', {
+        auditLogId: clientAuditLogId,
+        skipRemoteSync: false,
+      });
       return {
         success: true,
         debtor: found,
@@ -2339,8 +2554,14 @@ export async function apiGuestReportPayment(
   const debtorObj = loadDebtors().find((d) => d.pin.trim().toLowerCase() === cleanPinLower);
   const currentStats = debtorObj ? getDebtorAuditStats(debtorObj.id, loadTransactions()) : { balance: 0, txCount: 0 };
   const projectedBalance = currentStats.balance - amount;
+  const clientAuditLogId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clientEnv = getAuditEnvironmentContext();
 
-  const recordReportAudit = (debtorName?: string, debtorId?: string) => {
+  const recordReportAudit = (
+    debtorName?: string,
+    debtorId?: string,
+    extra?: { auditLogId?: string; skipRemoteSync?: boolean }
+  ) => {
     try {
       const amountStr = fmtMoney(amount);
       const reportBeforeState = `Dư nợ trước báo CK: ${fmtMoney(currentStats.balance)} (${currentStats.txCount} GD)`;
@@ -2352,26 +2573,32 @@ export async function apiGuestReportPayment(
         { fieldLabel: 'Ảnh biên lai', before: 'Chưa có', after: billImage ? 'Có đính kèm ảnh biên lai CK' : 'Không có ảnh' },
       ];
 
-      recordAuditLog({
-        action: 'GUEST_REPORT',
-        actor: `Khách: ${debtorName || 'Khách nợ'}`,
-        title: `Khách báo chuyển khoản: ${debtorName || 'Khách'}`,
-        description: `Khách "${debtorName || 'Người nợ'}" vừa báo đã chuyển khoản ${amountStr} (PIN: ${cleanPin})${note ? ` · Nội dung: "${note}"` : ''}${billImage ? ' · Có đính kèm ảnh biên lai' : ''}. Dư nợ: ${fmtMoney(currentStats.balance)} → ${fmtMoney(projectedBalance)}.`,
-        debtorId,
-        debtorName,
-        amount,
-        beforeState: reportBeforeState,
-        afterState: reportAfterState,
-        changes: reportChanges,
-        metadata: {
-          pin: cleanPin,
+      recordAuditLog(
+        {
+          action: 'GUEST_REPORT',
+          actor: `Khách: ${debtorName || 'Khách nợ'}`,
+          title: `Khách báo chuyển khoản: ${debtorName || 'Khách'}`,
+          description: `Khách "${debtorName || 'Người nợ'}" vừa báo đã chuyển khoản ${amountStr} (PIN: ${cleanPin})${note ? ` · Nội dung: "${note}"` : ''}${billImage ? ' · Có đính kèm ảnh biên lai' : ''}. Dư nợ: ${fmtMoney(currentStats.balance)} → ${fmtMoney(projectedBalance)}.`,
+          debtorId,
+          debtorName,
           amount,
-          note: note || '',
-          prevBalance: currentStats.balance,
-          projectedBalance,
-          hasBillImage: Boolean(billImage),
+          beforeState: reportBeforeState,
+          afterState: reportAfterState,
+          changes: reportChanges,
+          metadata: {
+            pin: cleanPin,
+            amount,
+            note: note || '',
+            prevBalance: currentStats.balance,
+            projectedBalance,
+            hasBillImage: Boolean(billImage),
+          },
         },
-      });
+        {
+          ...(extra?.auditLogId ? { id: extra.auditLogId } : {}),
+          skipRemoteSync: Boolean(extra?.skipRemoteSync),
+        }
+      );
     } catch (e) {
       console.warn('recordReportAudit error:', e);
     }
@@ -2383,12 +2610,23 @@ export async function apiGuestReportPayment(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ pin: cleanPin, amount, note, billImage }),
+      body: JSON.stringify({
+        pin: cleanPin,
+        amount,
+        note,
+        billImage,
+        auditLogId: clientAuditLogId,
+        clientEnv,
+      }),
     });
     const { data, errorMessage } = await parseApiJsonSafely(res);
     if (data) {
       if (res.ok && data.success) {
-        recordReportAudit(debtorObj?.name, debtorObj?.id);
+        recordReportAudit(debtorObj?.name, debtorObj?.id, {
+          auditLogId: typeof data.auditLogId === 'string' ? data.auditLogId : clientAuditLogId,
+          skipRemoteSync: Boolean(data.auditLogId),
+        });
+        publishLocalSyncSignal('transactions', debtorObj?.id);
         return { success: true, transactions: data.transactions };
       }
       const errMsg = sanitizeClientError(data.message, 'Không thể gửi báo thanh toán lúc này. Vui lòng thử lại sau.');
@@ -2406,11 +2644,34 @@ export async function apiGuestReportPayment(
       });
       return { success: false, message: errMsg };
     }
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: debtorObj?.name ? `Khách: ${debtorObj.name}` : 'Khách vãng lai',
+      title: 'Lỗi khách báo chuyển khoản',
+      description: `Báo chuyển khoản thất bại: ${errorMessage}`,
+      debtorId: debtorObj?.id,
+      debtorName: debtorObj?.name,
+      amount,
+      beforeState: `Định gửi báo chuyển khoản ${fmtMoney(amount)}`,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch {
+    const errMsg = 'Hệ thống đang tạm gián đoạn kết nối. Vui lòng thử lại sau.';
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: debtorObj?.name ? `Khách: ${debtorObj.name}` : 'Khách vãng lai',
+      title: 'Lỗi kết nối khi báo chuyển khoản',
+      description: `Báo chuyển khoản thất bại: ${errMsg}`,
+      debtorId: debtorObj?.id,
+      debtorName: debtorObj?.name,
+      amount,
+      beforeState: `Định gửi báo chuyển khoản ${fmtMoney(amount)}`,
+      afterState: 'Thất bại: Mất kết nối',
+    });
     return {
       success: false,
-      message: 'Hệ thống đang tạm gián đoạn kết nối. Vui lòng thử lại sau.',
+      message: errMsg,
     };
   }
 }
@@ -2653,6 +2914,33 @@ export async function apiConfigureSheets(
           ...(trimmedSheetUrl ? { googleSheetUrl: trimmedSheetUrl } : {}),
           autoSyncGoogleSheets: true,
         });
+        recordAuditLog({
+          action: 'UPDATE_SETTINGS',
+          actor: 'Chủ Sổ (Admin)',
+          title: 'Cấu hình nguồn Google Sheets Cloud',
+          description: `Đã cấu hình và kích hoạt kết nối Google Sheets Web App (v${data.version || 3}).`,
+          beforeState: current.googleAppsScriptUrl ? 'Đã kết nối nguồn cũ' : 'Chưa cấu hình nguồn',
+          afterState: `Đã kết nối Google Sheets (Apps Script v${data.version || 3})`,
+          changes: [
+            { fieldLabel: 'URL Apps Script', before: current.googleAppsScriptUrl ? '(Đã lưu cũ)' : '(Trống)', after: 'Đã cập nhật & kích hoạt' },
+            ...(trimmedSheetUrl ? [{ fieldLabel: 'Link Google Sheet', before: current.googleSheetUrl || '(Trống)', after: trimmedSheetUrl }] : []),
+          ],
+          metadata: {
+            channel: 'Cloud Server',
+            version: data.version || 3,
+            ...(trimmedSheetUrl ? { targetUrl: trimmedSheetUrl } : {}),
+          },
+        });
+      } else {
+        const errMsg = sanitizeClientError(data.message, 'Không thể cấu hình URL Google Apps Script');
+        recordAuditLog({
+          action: 'OPERATION_FAILED',
+          actor: 'Chủ Sổ (Admin)',
+          title: 'Lỗi cấu hình Google Sheets Cloud',
+          description: `Cấu hình nguồn Google Sheets thất bại: ${errMsg}`,
+          beforeState: 'Cấu hình URL Apps Script',
+          afterState: `Thất bại: ${errMsg}`,
+        });
       }
       return data;
     }
@@ -2672,6 +2960,15 @@ export async function apiConfigureSheets(
       ...(trimmedSheetUrl ? { googleSheetUrl: trimmedSheetUrl } : {}),
       autoSyncGoogleSheets: true,
     });
+    recordAuditLog({
+      action: 'UPDATE_SETTINGS',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Cấu hình nguồn Google Sheets (Trực tiếp)',
+      description: `Đã cấu hình trực tiếp kết nối Google Apps Script (v${direct.version || 3}).`,
+      beforeState: current.googleAppsScriptUrl ? 'Đã kết nối nguồn cũ' : 'Chưa cấu hình nguồn',
+      afterState: `Đã kết nối trực tiếp (Apps Script v${direct.version || 3})`,
+      metadata: { channel: 'Direct Apps Script', version: direct.version || 3 },
+    });
     return {
       success: true,
       configured: true,
@@ -2684,9 +2981,19 @@ export async function apiConfigureSheets(
     };
   }
 
+  const finalErr = direct.error || serverError || 'Không nhận được phản hồi hợp lệ từ máy chủ';
+  recordAuditLog({
+    action: 'OPERATION_FAILED',
+    actor: 'Chủ Sổ (Admin)',
+    title: 'Lỗi cấu hình Google Sheets Cloud',
+    description: `Không thể kết nối nguồn Google Sheets mới: ${finalErr}`,
+    beforeState: 'Thử cấu hình URL Google Sheets',
+    afterState: `Thất bại: ${finalErr}`,
+  });
+
   return {
     success: false,
-    message: direct.error || serverError || 'Không nhận được phản hồi hợp lệ từ máy chủ',
+    message: finalErr,
   };
 }
 
@@ -2747,6 +3054,14 @@ export async function apiCreateFirestoreBackup(label?: string): Promise<{ succes
   } catch {
     // ignore
   }
+  recordAuditLog({
+    action: 'OPERATION_FAILED',
+    actor: 'Chủ Sổ (Admin)',
+    title: 'Lỗi tạo bản sao lưu Snapshot',
+    description: `Không thể tạo bản sao lưu Snapshot "${label || 'Mới'}".`,
+    beforeState: 'Yêu cầu tạo Snapshot',
+    afterState: 'Thất bại',
+  });
   return { success: false, message: 'Không thể tạo bản sao lưu snapshot.' };
 }
 
@@ -2802,6 +3117,15 @@ export async function apiRestoreFirestoreBackup(filename: string): Promise<{
   } catch {
     // ignore
   }
+  recordAuditLog({
+    action: 'OPERATION_FAILED',
+    actor: 'Chủ Sổ (Admin)',
+    title: `Lỗi khôi phục Snapshot: ${filename}`,
+    description: `Không thể khôi phục dữ liệu từ tệp Snapshot "${filename}".`,
+    beforeState: `Trước khôi phục: ${prevDebtors} người nợ · ${prevTxs} GD`,
+    afterState: 'Thất bại',
+    metadata: { filename },
+  });
   return { success: false, message: 'Không thể khôi phục từ bản sao lưu.' };
 }
 
@@ -2955,11 +3279,28 @@ export async function apiUploadJsonToFirestore(jsonData: any, mode: 'replace' | 
           settings: data.data.settings,
         };
       }
+      const failMsg = sanitizeClientError(data.message, 'Không thể khôi phục dữ liệu từ tệp JSON lúc này.');
+      recordAuditLog({
+        action: 'OPERATION_FAILED',
+        actor: 'Chủ Sổ (Admin)',
+        title: 'Lỗi khôi phục tệp JSON',
+        description: `Không thể khôi phục dữ liệu (${mode === 'merge' ? 'Gộp' : 'Ghi đè'}): ${failMsg}`,
+        beforeState: `Hiện có: ${prevDebtorsCount} người nợ · ${prevTxsCount} GD`,
+        afterState: `Thất bại: ${failMsg}`,
+      });
       return {
         success: false,
-        message: sanitizeClientError(data.message, 'Không thể khôi phục dữ liệu từ tệp JSON lúc này.'),
+        message: failMsg,
       };
     }
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi khôi phục tệp JSON',
+      description: `Không thể khôi phục dữ liệu: ${errorMessage}`,
+      beforeState: `Hiện có: ${prevDebtorsCount} người nợ · ${prevTxsCount} GD`,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return {
       success: false,
       message: errorMessage,
@@ -3016,6 +3357,14 @@ export async function apiCleanOrphanTransactions(): Promise<{
   } catch (err: any) {
     console.warn('apiCleanOrphanTransactions error:', err?.message);
   }
+  recordAuditLog({
+    action: 'OPERATION_FAILED',
+    actor: 'Chủ Sổ (Admin)',
+    title: 'Lỗi quét giao dịch mồ côi',
+    description: 'Không thể kết nối máy chủ khi quét và dọn dẹp dữ liệu rác.',
+    beforeState: 'Yêu cầu quét dọn giao dịch mồ côi',
+    afterState: 'Thất bại: Mất kết nối',
+  });
   return { success: false, removedCount: 0, message: 'Lỗi kết nối khi dọn dẹp dữ liệu' };
 }
 
@@ -3040,6 +3389,7 @@ export async function apiForceSyncFirestore(direction: 'PUSH' | 'PULL'): Promise
         if (data.data.transactions) saveTransactions(data.data.transactions);
         if (data.data.parties) saveParties(data.data.parties);
         if (data.data.settings) saveSettings(data.data.settings);
+        publishLocalSyncSignal('all');
         const dCount = (data.data.debtors || []).length;
         const tCount = (data.data.transactions || []).length;
         const pCount = (data.data.parties || []).length;
@@ -3065,16 +3415,42 @@ export async function apiForceSyncFirestore(direction: 'PUSH' | 'PULL'): Promise
           settings: data.data.settings,
         };
       }
+      const errMsg = sanitizeClientError(data.message, 'Đồng bộ dữ liệu thất bại');
+      recordAuditLog({
+        action: 'OPERATION_FAILED',
+        actor: 'Chủ Sổ (Admin)',
+        title: `Lỗi đồng bộ (${direction}) Google Sheets`,
+        description: `Đồng bộ ${direction} thất bại: ${errMsg}`,
+        beforeState: `Yêu cầu đồng bộ ${direction}`,
+        afterState: `Thất bại: ${errMsg}`,
+      });
       return {
         success: false,
-        message: sanitizeClientError(data.message, 'Đồng bộ dữ liệu thất bại'),
+        message: errMsg,
       };
     }
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: `Lỗi đồng bộ (${direction}) Google Sheets`,
+      description: `Đồng bộ ${direction} thất bại: ${errorMessage}`,
+      beforeState: `Yêu cầu đồng bộ ${direction}`,
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
+    const errMsg = sanitizeClientError(err?.message, 'Không thể kết nối máy chủ để đồng bộ dữ liệu.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: `Lỗi kết nối đồng bộ (${direction})`,
+      description: errMsg,
+      beforeState: `Yêu cầu đồng bộ ${direction}`,
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Không thể kết nối máy chủ để đồng bộ dữ liệu.'),
+      message: errMsg,
     };
   }
 }
@@ -3087,22 +3463,36 @@ export async function apiSyncAllNow(dataOverride?: {
   transactions?: Transaction[];
   parties?: PartySplit[];
   settings?: AppSettings;
+  mode?: 'SMART' | 'PUSH' | 'PULL';
+  skipAuditLog?: boolean;
 }): Promise<{
   success: boolean;
   message?: string;
+  mode?: 'SMART' | 'PUSH' | 'PULL';
+  syncedAt?: string;
   debtors?: Debtor[];
   transactions?: Transaction[];
   parties?: PartySplit[];
   settings?: AppSettings;
   stats?: { debtorsCount: number; transactionsCount: number; partiesCount: number };
 }> {
+  const mode = dataOverride?.mode || 'SMART';
   const localData = {
+    mode,
     debtors: dataOverride?.debtors || loadDebtors(),
     transactions: dataOverride?.transactions || loadTransactions(),
     parties: dataOverride?.parties || loadParties(),
     settings: dataOverride?.settings || loadSettings(),
+    ...(mode === 'SMART'
+      ? {
+          deletedDebtorIds: Array.from(getDeletedDebtorIds()),
+          deletedTxIds: Array.from(getDeletedTxIds()),
+          deletedPartyIds: Array.from(getDeletedPartyIds()),
+        }
+      : {}),
   };
 
+  beginClientMutation();
   try {
     const res = await fetch('/api/owner/sync-all', {
       method: 'POST',
@@ -3116,34 +3506,96 @@ export async function apiSyncAllNow(dataOverride?: {
         if (data.transactions) saveTransactions(data.transactions);
         if (data.parties) saveParties(data.parties);
         if (data.settings) saveSettings(data.settings);
+        publishLocalSyncSignal('all');
+        const dCount = (data.debtors || localData.debtors).length;
+        const tCount = (data.transactions || localData.transactions).length;
+        const pCount = (data.parties || localData.parties).length;
+        if (!dataOverride?.skipAuditLog) {
+          const modeLabel =
+            mode === 'PULL'
+              ? 'Tải mới từ Google Sheets'
+              : mode === 'PUSH'
+              ? 'Đẩy toàn bộ lên Google Sheets'
+              : 'Đồng bộ 2 chiều Google Sheets';
+          recordAuditLog({
+            action: 'CLOUD_SYNC',
+            actor: 'Chủ Sổ (Admin)',
+            title: `Đồng bộ thủ công (${modeLabel})`,
+            description: `Chủ sổ đã thực hiện ${modeLabel} cho toàn bộ 5 Tab (${dCount} người nợ, ${tCount} giao dịch, ${pCount} cuộc chia tiền).`,
+            beforeState: 'Dữ liệu cục bộ / Cloud',
+            afterState: `Đã đồng bộ đủ (${dCount} người nợ · ${tCount} GD · ${pCount} cuộc vui)`,
+            changes: [
+              { fieldLabel: 'Chế độ đồng bộ', before: '-', after: modeLabel },
+              { fieldLabel: 'Khối lượng dữ liệu', before: '-', after: `${dCount} người nợ · ${tCount} GD · ${pCount} cuộc vui` },
+            ],
+            metadata: {
+              isManual: true,
+              direction: mode,
+              channel: 'Google Sheets Cloud',
+              debtorsCount: dCount,
+              transactionsCount: tCount,
+              partiesCount: pCount,
+            },
+          });
+        }
         return {
           success: true,
+          mode,
+          syncedAt: data.syncedAt || data.settings?.lastGoogleSheetSyncAt || new Date().toISOString(),
           message:
             data.message ||
-            `Đã lưu và đồng bộ toàn bộ ${localData.debtors.length} người nợ, ${localData.transactions.length} giao dịch lên Google Sheets thành công!`,
+            `Đã đồng bộ thành công (${dCount} người nợ, ${tCount} giao dịch)!`,
           debtors: data.debtors || localData.debtors,
           transactions: data.transactions || localData.transactions,
           parties: data.parties || localData.parties,
           settings: data.settings || localData.settings,
           stats: data.stats || {
-            debtorsCount: localData.debtors.length,
-            transactionsCount: localData.transactions.length,
-            partiesCount: localData.parties.length,
+            debtorsCount: dCount,
+            transactionsCount: tCount,
+            partiesCount: pCount,
           },
         };
       }
+      const errMsg = sanitizeClientError(data.message, 'Không thể đồng bộ dữ liệu lên hệ thống.');
+      recordAuditLog({
+        action: 'OPERATION_FAILED',
+        actor: 'Chủ Sổ (Admin)',
+        title: 'Lỗi đồng bộ thủ công toàn bộ dữ liệu',
+        description: `Đồng bộ toàn bộ dữ liệu thất bại: ${errMsg}`,
+        beforeState: 'Yêu cầu đồng bộ toàn bộ lên Google Sheets',
+        afterState: `Thất bại: ${errMsg}`,
+      });
       return {
         success: false,
-        message: sanitizeClientError(data.message, 'Không thể đồng bộ dữ liệu lên hệ thống.'),
+        message: errMsg,
       };
     }
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi đồng bộ thủ công toàn bộ dữ liệu',
+      description: `Đồng bộ toàn bộ dữ liệu thất bại: ${errorMessage}`,
+      beforeState: 'Yêu cầu đồng bộ toàn bộ lên Google Sheets',
+      afterState: `Thất bại: ${errorMessage}`,
+    });
     return { success: false, message: errorMessage };
   } catch (err: any) {
     console.warn('Server sync-all API warning:', err);
+    const errMsg = sanitizeClientError(err?.message, 'Không thể kết nối đến máy chủ để đồng bộ dữ liệu.');
+    recordAuditLog({
+      action: 'OPERATION_FAILED',
+      actor: 'Chủ Sổ (Admin)',
+      title: 'Lỗi kết nối đồng bộ thủ công',
+      description: errMsg,
+      beforeState: 'Yêu cầu đồng bộ toàn bộ lên Google Sheets',
+      afterState: `Thất bại: ${errMsg}`,
+    });
     return {
       success: false,
-      message: sanitizeClientError(err?.message, 'Không thể kết nối đến máy chủ để đồng bộ dữ liệu.'),
+      message: errMsg,
     };
+  } finally {
+    endClientMutation();
   }
 }
 

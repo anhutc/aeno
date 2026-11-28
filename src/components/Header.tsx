@@ -14,6 +14,7 @@ import { AppSettings, Debtor } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { triggerHaptic } from '../utils/haptic';
 import { getAppBaseUrl } from '../utils/textTemplate';
+import { recordAuditLog } from '../utils/storage';
 
 interface HeaderProps {
   currentView: 'OWNER' | 'GUEST' | 'SETTINGS' | 'LOGS';
@@ -44,6 +45,26 @@ export const Header: React.FC<HeaderProps> = ({
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
+    const actor = isOwnerAuthenticated
+      ? `Chủ Sổ (${settings.ownerName || 'Admin'})`
+      : activeGuestDebtor
+      ? `Khách: ${activeGuestDebtor.name}`
+      : 'Người dùng';
+    recordAuditLog({
+      action: 'SHARE_REMINDER',
+      actor,
+      title: 'Sao chép đường dẫn tra cứu sổ nợ',
+      description: `${actor} đã sao chép đường link truy cập sổ nợ (${url}) từ thanh tiêu đề.`,
+      debtorId: activeGuestDebtor?.id,
+      debtorName: activeGuestDebtor?.name,
+      beforeState: 'Đang mở ứng dụng',
+      afterState: `Đã sao chép link: ${url}`,
+      changes: [{ fieldLabel: 'Đường dẫn đã chép', before: '-', after: url }],
+      metadata: {
+        targetUrl: url,
+        ...(activeGuestDebtor?.pin ? { pin: activeGuestDebtor.pin } : {}),
+      },
+    });
   };
 
   return (

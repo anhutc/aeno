@@ -460,6 +460,26 @@ export async function testSheetsConnection(customUrl?: string): Promise<{
   }
 }
 
+export async function getRemoteSyncVersionFromSheets(
+  overrideUrl?: string
+): Promise<{ syncRevision: number; lastUpdatedAt?: string } | null> {
+  try {
+    const cfg = getActiveSheetsConfig(overrideUrl);
+    if (!cfg.appsScriptUrl) return null;
+    const data = await callAppsScriptGet('SYNC_VERSION', {}, cfg.appsScriptUrl, 4500, 0);
+    const rev = Number(data?.syncRevision || 0);
+    if (rev > 0) {
+      return {
+        syncRevision: rev,
+        ...(typeof data?.lastUpdatedAt === 'string' ? { lastUpdatedAt: data.lastUpdatedAt } : {}),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadSettingsFromSheets(overrideUrl?: string): Promise<AppSettings> {
   const cfg = getActiveSheetsConfig(overrideUrl);
   const data = await callAppsScriptGet('GET_SETTINGS', {}, cfg.appsScriptUrl, IS_VERCEL ? 8500 : 16000);
@@ -472,7 +492,9 @@ export async function loadSettingsFromSheets(overrideUrl?: string): Promise<AppS
   return mergeWithDefaultSettings(data.settings, cfg);
 }
 
-export async function loadAllDataFromSheets(overrideUrl?: string): Promise<SheetsDatabaseSchema> {
+export async function loadAllDataFromSheets(
+  overrideUrl?: string
+): Promise<SheetsDatabaseSchema & { syncRevision?: number }> {
   const cfg = getActiveSheetsConfig(overrideUrl);
   const data = await callAppsScriptGet('LOAD_ALL', {}, cfg.appsScriptUrl, IS_VERCEL ? 9200 : 24000);
   if (!Array.isArray(data.debtors) && data.status === 'ok') {
@@ -486,6 +508,7 @@ export async function loadAllDataFromSheets(overrideUrl?: string): Promise<Sheet
     transactions: Array.isArray(data.transactions) ? data.transactions : [],
     parties: Array.isArray(data.parties) ? data.parties : [],
     settings: mergeWithDefaultSettings(data.settings, cfg),
+    ...(Number(data.syncRevision || 0) > 0 ? { syncRevision: Number(data.syncRevision) } : {}),
   };
 }
 
@@ -523,6 +546,7 @@ export async function saveAllDataToSheets(
   debtors: Debtor[];
   transactions: Transaction[];
   parties: PartySplit[];
+  syncRevision?: number;
 }> {
   const cfg = getActiveSheetsConfig(overrideUrl);
   const res = await callAppsScriptPost(
@@ -544,6 +568,7 @@ export async function saveAllDataToSheets(
     debtors: Array.isArray(res.debtors) ? res.debtors : state.debtors,
     transactions: Array.isArray(res.transactions) ? res.transactions : state.transactions,
     parties: Array.isArray(res.parties) ? res.parties : state.parties,
+    ...(Number(res.syncRevision || 0) > 0 ? { syncRevision: Number(res.syncRevision) } : {}),
   };
 }
 

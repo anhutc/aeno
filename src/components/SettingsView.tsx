@@ -138,7 +138,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     googleSheetId: s.googleSheetId,
     googleSheetUrl: s.googleSheetUrl,
     lastGoogleSheetSyncAt: s.lastGoogleSheetSyncAt,
-    autoSyncGoogleSheets: s.autoSyncGoogleSheets ?? false,
+    autoSyncGoogleSheets: s.autoSyncGoogleSheets ?? true,
   });
 
   // Dual state tracking to ensure accurate isDirty calculation without ref desync
@@ -464,6 +464,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         }
 
         if (debtorsFound.length === 0 && transactionsFound.length === 0 && partiesFound.length === 0) {
+          recordAuditLog({
+            action: 'OPERATION_FAILED',
+            actor: 'Chủ Sổ (Admin)',
+            title: 'Lỗi nhập tệp sao lưu JSON',
+            description: `Tệp "${file.name}" không chứa dữ liệu người nợ, giao dịch hoặc cuộc vui hợp lệ.`,
+            beforeState: `Chọn tệp ${file.name}`,
+            afterState: 'Từ chối: Tệp JSON trống hoặc sai cấu trúc',
+            metadata: { filename: file.name },
+          });
           showToast('Tệp JSON không chứa dữ liệu hợp lệ!', 'error');
           return;
         }
@@ -479,6 +488,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         });
         setIsRestoreConfirmOpen(true);
       } catch {
+        recordAuditLog({
+          action: 'OPERATION_FAILED',
+          actor: 'Chủ Sổ (Admin)',
+          title: 'Lỗi đọc tệp sao lưu JSON',
+          description: `Tệp "${file.name}" bị lỗi hoặc sai cú pháp JSON.`,
+          beforeState: `Chọn tệp ${file.name}`,
+          afterState: 'Thất bại: Sai cú pháp JSON',
+          metadata: { filename: file.name },
+        });
         showToast('Tệp JSON bị lỗi hoặc sai cú pháp!', 'error');
       }
     };
@@ -537,6 +555,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setCopiedAcc(true);
       setTimeout(() => setCopiedAcc(false), 2000);
       showToast('Đã sao chép số tài khoản!', 'success');
+      recordAuditLog({
+        action: 'SHARE_REMINDER',
+        actor: 'Chủ Sổ (Admin)',
+        title: 'Chủ sổ sao chép STK nhận tiền',
+        description: `Chủ sổ đã sao chép số tài khoản (${formData.bankName || formData.bankId || 'Ngân hàng'}: ${formData.accountNumber}) từ mục Cài đặt.`,
+        beforeState: 'Cài đặt thanh toán',
+        afterState: `Đã sao chép STK ${formData.accountNumber}`,
+        metadata: {
+          bankName: formData.bankName || formData.bankId,
+          accountNumber: formData.accountNumber,
+        },
+      });
     }
   };
 

@@ -45,6 +45,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [copiedStatus, setCopiedStatus] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'fit' | 'actual'>('fit');
   const [showOptions, setShowOptions] = useState(false);
   const [scaleFactor, setScaleFactor] = useState(1);
@@ -322,6 +323,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
   const handleDownloadImage = async () => {
     if (!captureCardRef.current) return;
     setIsGenerating(true);
+    setErrorMsg(null);
     try {
       await ensureQrReady();
       await new Promise((r) => setTimeout(r, 200));
@@ -342,7 +344,25 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
       setTimeout(() => setCopiedStatus(null), 3000);
     } catch (err: any) {
       console.error('Lỗi tạo ảnh giao dịch:', err);
-      alert('Không thể tạo file ảnh. Vui lòng thử lại.');
+      const errDetail = err?.message || 'Không thể tạo file ảnh. Vui lòng thử lại.';
+      setErrorMsg('Không thể tạo file ảnh. Vui lòng thử lại.');
+      setTimeout(() => setErrorMsg(null), 5000);
+      try {
+        recordAuditLog({
+          action: 'OPERATION_FAILED',
+          actor: 'Chủ Sổ (Admin)',
+          title: `Xuất ảnh bảng kê thất bại: ${debtor.name}`,
+          description: `Không thể tạo/tải file ảnh PNG bảng kê cho "${debtor.name}": ${errDetail}`,
+          debtorId: debtor.id,
+          debtorName: debtor.name,
+          metadata: {
+            method: 'Tải ảnh PNG bảng kê',
+            error: errDetail,
+          },
+        });
+      } catch {
+        // ignore
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -413,6 +433,27 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
       handleDownloadImage();
     } catch (err: any) {
       console.warn('Lỗi chia sẻ file:', err);
+      if (err?.name !== 'AbortError') {
+        const errDetail = err?.message || 'Không thể chia sẻ ảnh bảng kê';
+        setErrorMsg('Không thể chia sẻ ảnh. Vui lòng thử tải ảnh về máy.');
+        setTimeout(() => setErrorMsg(null), 5000);
+        try {
+          recordAuditLog({
+            action: 'OPERATION_FAILED',
+            actor: 'Chủ Sổ (Admin)',
+            title: `Chia sẻ ảnh bảng kê thất bại: ${debtor.name}`,
+            description: `Lỗi khi chia sẻ ảnh bảng kê công nợ của "${debtor.name}": ${errDetail}`,
+            debtorId: debtor.id,
+            debtorName: debtor.name,
+            metadata: {
+              method: 'Chia sẻ ảnh bảng kê qua ứng dụng',
+              error: errDetail,
+            },
+          });
+        } catch {
+          // ignore
+        }
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -1071,7 +1112,11 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
         {/* Footer Action Buttons */}
         <div className="p-3.5 sm:p-4 bg-white text-slate-900 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0 border-t border-slate-200 shadow-xs">
           <div className="text-xs text-slate-500 w-full sm:w-auto text-center sm:text-left">
-            {copiedStatus === 'copied' ? (
+            {errorMsg ? (
+              <span className="text-rose-600 font-bold flex items-center justify-center sm:justify-start gap-1">
+                {errorMsg}
+              </span>
+            ) : copiedStatus === 'copied' ? (
               <span className="text-emerald-700 font-bold flex items-center justify-center sm:justify-start gap-1">
                 <Check className="w-4 h-4 text-emerald-600" />
                 Đã sao chép ảnh! Bạn có thể dán (Ctrl+V) ngay vào Zalo / Messenger.

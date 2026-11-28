@@ -207,9 +207,45 @@ export const GOOGLE_APPS_SCRIPT_TEMPLATE = `// === GOOGLE APPS SCRIPT CSDL TOÀN
 //    - Ai có quyền truy cập (Who has access): Bất kỳ ai (Anyone)
 // 4. Sao chép URL ứng dụng web (/exec) dán vào ứng dụng Sổ Nợ AENO (hoặc biến GOOGLE_APPS_SCRIPT_URL trên Vercel)!
 
+function getSyncRevisionInfo_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var rev = Number(props.getProperty("SYNC_REVISION") || "0");
+    var lastUpdatedAt = props.getProperty("LAST_UPDATED_AT") || "";
+    return { syncRevision: rev, lastUpdatedAt: lastUpdatedAt };
+  } catch (e) {
+    return { syncRevision: 0, lastUpdatedAt: "" };
+  }
+}
+
+function bumpSyncRevision_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var nextRev = Date.now();
+    var nowIso = new Date().toISOString();
+    props.setProperty("SYNC_REVISION", String(nextRev));
+    props.setProperty("LAST_UPDATED_AT", nowIso);
+    return { syncRevision: nextRev, lastUpdatedAt: nowIso };
+  } catch (e) {
+    return { syncRevision: Date.now(), lastUpdatedAt: new Date().toISOString() };
+  }
+}
+
 function doGet(e) {
   try {
     var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action).toUpperCase() : "";
+
+    if (action === "SYNC_VERSION") {
+      var revInfo = getSyncRevisionInfo_();
+      return jsonOut_({
+        success: true,
+        version: 3,
+        syncRevision: revInfo.syncRevision,
+        lastUpdatedAt: revInfo.lastUpdatedAt,
+        timestamp: new Date().toISOString()
+      });
+    }
+
     var ss = SpreadsheetApp.getActiveSpreadsheet();
 
     if (action === "GET_LOGS") {
@@ -217,9 +253,11 @@ function doGet(e) {
       if (!limit || limit < 1) limit = 500;
       if (limit > 1000) limit = 1000;
       var logsResult = readLogsFromSheet_(ss, limit);
+      var logRev = getSyncRevisionInfo_();
       return jsonOut_({
         success: true,
         version: 3,
+        syncRevision: logRev.syncRevision,
         logs: logsResult.logs,
         totalRows: logsResult.totalRows
       });
@@ -227,9 +265,11 @@ function doGet(e) {
 
     if (action === "GET_SETTINGS") {
       var settingsRes = readSettingsFromSheet_(ss);
+      var setRev = getSyncRevisionInfo_();
       return jsonOut_({
         success: true,
         version: 3,
+        syncRevision: setRev.syncRevision,
         hasSettingsSheet: settingsRes.hasSettingsSheet,
         settings: settingsRes.settings
       });
@@ -240,9 +280,12 @@ function doGet(e) {
       var transactions = readTransactionsFromSheet_(ss);
       var parties = readPartiesFromSheet_(ss);
       var settingsRes2 = readSettingsFromSheet_(ss);
+      var allRev = getSyncRevisionInfo_();
       return jsonOut_({
         success: true,
         version: 3,
+        syncRevision: allRev.syncRevision,
+        lastUpdatedAt: allRev.lastUpdatedAt,
         hasSettingsSheet: settingsRes2.hasSettingsSheet,
         debtors: debtors,
         transactions: transactions,
@@ -309,13 +352,17 @@ function doGet(e) {
       });
     }
 
+    var pingRev = getSyncRevisionInfo_();
     return jsonOut_({
       status: "ok",
       version: 3,
       supportsFullDb: true,
       supportsLogSync: true,
       supportsDriveUpload: true,
-      message: "Google Apps Script Web App AENO v3 đang hoạt động (CSDL Google Sheets 5 Tab + Google Drive + Nhật Ký Đa Thiết Bị)!",
+      supportsInstantRevision: true,
+      syncRevision: pingRev.syncRevision,
+      lastUpdatedAt: pingRev.lastUpdatedAt,
+      message: "Google Apps Script Web App AENO v3 đang hoạt động (Đồng bộ tức thì đa thiết bị + CSDL 5 Tab + Google Drive)!",
       timestamp: new Date().toISOString()
     });
   } catch (err) {
@@ -346,10 +393,13 @@ function doPost(e) {
     // 1. Fast path: Chỉ nối thêm nhật ký vào Tab 4
     if (action === "APPEND_LOGS") {
       var appended = appendAuditLogsToSheet(ss, data.auditLogs || []);
+      SpreadsheetApp.flush();
+      var revLog = bumpSyncRevision_();
       return jsonOut_({
         success: true,
         version: 3,
         appended: appended,
+        syncRevision: revLog.syncRevision,
         message: "Đã ghi thêm " + appended + " nhật ký vào Tab 4."
       });
     }
@@ -366,9 +416,12 @@ function doPost(e) {
     // 3. Lưu riêng Tab 5: Cài Đặt Hệ Thống
     if (action === "SAVE_SETTINGS") {
       writeSettingsToSheet_(ss, data.settings || {});
+      SpreadsheetApp.flush();
+      var revSet = bumpSyncRevision_();
       return jsonOut_({
         success: true,
         version: 3,
+        syncRevision: revSet.syncRevision,
         message: "Đã lưu Cài Đặt Hệ Thống lên Tab 5 Google Sheets!"
       });
     }
@@ -397,10 +450,13 @@ function doPost(e) {
       var allParties = readPartiesFromSheet_(ss);
       writeDebtorsToSheet_(ss, allDebtors, allTxs);
       writeTransactionsToSheet_(ss, allTxs, allDebtors);
+      SpreadsheetApp.flush();
+      var revGuest = bumpSyncRevision_();
       var dTxs = allTxs.filter(function(t) { return t.debtorId === matchedDebtor.id; });
       return jsonOut_({
         success: true,
         version: 3,
+        syncRevision: revGuest.syncRevision,
         transaction: newTx,
         transactions: dTxs,
         partiesCount: allParties.length
@@ -424,9 +480,13 @@ function doPost(e) {
       appendAuditLogsToSheet(ss, data.auditLogs);
     }
 
+    SpreadsheetApp.flush();
+    var revAll = bumpSyncRevision_();
+
     return jsonOut_({
       success: true,
       version: 3,
+      syncRevision: revAll.syncRevision,
       debtors: debtors,
       transactions: processedTxs,
       parties: processedParties,

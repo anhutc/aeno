@@ -41,6 +41,7 @@ import { Debtor, Transaction, AppSettings, PartySplit } from '../types';
 import { formatVND, generateVietQrUrl } from '../utils/vietqr';
 import { getDebtorBalance, getDebtorStatement, loadSettings, recordAuditLog } from '../utils/storage';
 import { apiGuestLookup } from '../utils/api';
+import { subscribeRealtimeSync, checkServerSyncRevision } from '../utils/realtimeSync';
 import { DEFAULT_SETTLED_NOTE } from '../utils/textTemplate';
 import { AnimatedCounter } from './AnimatedCounter';
 import { triggerSettledCelebration } from '../utils/confetti';
@@ -121,17 +122,19 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
     }
   }, [appSettings]);
 
-  // Background polling & focus/visibility/online refresh for live guest view
+  // Instant real-time sync + lightweight revision check for live guest view
   useEffect(() => {
     if (!debtor?.pin || isOwnerAuthenticated) return;
 
     let cancelled = false;
     let lastPollAt = 0;
+    let pollCycle = 0;
+    let rtDebounce: ReturnType<typeof setTimeout> | null = null;
 
-    const poll = async (forceFresh = false) => {
+    const poll = async (forceFresh = false, bypassThrottle = false) => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const now = Date.now();
-      if (forceFresh && now - lastPollAt < 2500) return;
+      if (!bypassThrottle && forceFresh && now - lastPollAt < 1000) return;
       lastPollAt = now;
       try {
         const res = await apiGuestLookup(debtor.pin, { silent: true, fresh: true });
@@ -151,25 +154,43 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
       }
     };
 
+    const unsubscribe = subscribeRealtimeSync((event) => {
+      if (event.scope === 'logs') return;
+      if (event.debtorId && event.debtorId !== debtor.id && event.scope === 'transactions') return;
+      if (rtDebounce) clearTimeout(rtDebounce);
+      rtDebounce = setTimeout(() => {
+        poll(true, true);
+      }, 120);
+    });
+
     const handleTriggerPoll = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         poll(true);
       }
     };
 
-    const interval = setInterval(() => poll(false), 20000);
+    const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      pollCycle++;
+      const revCheck = await checkServerSyncRevision(pollCycle % 2 === 0);
+      if (revCheck.changed || pollCycle % 4 === 0) {
+        poll(true, revCheck.changed);
+      }
+    }, 6000);
     window.addEventListener('focus', handleTriggerPoll);
     window.addEventListener('online', handleTriggerPoll);
     document.addEventListener('visibilitychange', handleTriggerPoll);
 
     return () => {
       cancelled = true;
+      if (rtDebounce) clearTimeout(rtDebounce);
+      unsubscribe();
       clearInterval(interval);
       window.removeEventListener('focus', handleTriggerPoll);
       window.removeEventListener('online', handleTriggerPoll);
       document.removeEventListener('visibilitychange', handleTriggerPoll);
     };
-  }, [debtor?.pin, isOwnerAuthenticated]);
+  }, [debtor?.pin, debtor?.id, isOwnerAuthenticated]);
 
   // --- Active Settings ---
   const activeSettings = liveSettings || loadSettings();
@@ -276,6 +297,127 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
       navigator.clipboard.writeText(contactPhone);
       setCopiedPhone(true);
       setTimeout(() => setCopiedPhone(false), 2000);
+      if (debtor) {
+        const curBal = getDebtorBalance(debtor.id, transactions);
+        recordAuditLog({
+          action: 'SHARE_REMINDER',
+          actor: `Khách: ${debtor.name}`,
+          title: `Khách sao chép SĐT chủ sổ: ${debtor.name}`,
+          description: `Khách "${debtor.name}" (PIN: ${debtor.pin}) đã sao chép SĐT liên hệ của chủ sổ (${contactPhone}).`,
+          debtorId: debtor.id,
+          debtorName: debtor.name,
+          amount: curBal !== 0 ? Math.abs(curBal) : undefined,
+          beforeState: 'Xem thông tin liên hệ',
+          afterState: `Đã sao chép SĐT ${contactPhone}`,
+          changes: [
+            { fieldLabel: 'Số điện thoại chủ sổ', before: '-', after: contactPhone },
+            { fieldLabel: 'Mã PIN khách', before: '-', after: debtor.pin },
+          ],
+          metadata: {
+            pin: debtor.pin,
+            contactPhone,
+            balance: curBal,
+          },
+        });
+      }
+    }
+  };
+
+  const handleToggleShowPin = () => {
+    const next = !showPin;
+    setShowPin(next);
+    if (debtor) {
+      triggerHaptic('selection');
+      recordAuditLog({
+        action: 'VIEW_RECEIPT',
+        actor: `Khách: ${debtor.name}`,
+        title: next
+          ? `Khách mở xem mã PIN cá nhân: ${debtor.name}`
+          : `Khách ẩn mã PIN cá nhân: ${debtor.name}`,
+        description: `Khách "${debtor.name}" đã ${next ? 'bật hiển thị' : 'ẩn'} mã PIN tra cứu trực tuyến trên màn hình.`,
+        debtorId: debtor.id,
+        debtorName: debtor.name,
+        beforeState: showPin ? 'Đang hiện PIN' : 'Đang ẩn PIN',
+        afterState: next ? 'Đang hiện PIN' : 'Đang ẩn PIN',
+        metadata: {
+          pin: debtor.pin,
+          hiddenPin: !next,
+        },
+      });
+    }
+  };
+
+  const logGuestContact = (channel: 'Gọi điện' | 'Zalo') => {
+    if (!debtor || !contactPhone) return;
+    const curBal = getDebtorBalance(debtor.id, transactions);
+    recordAuditLog({
+      action: 'SHARE_REMINDER',
+      actor: `Khách: ${debtor.name}`,
+      title: `Khách liên hệ chủ sổ qua ${channel}: ${debtor.name}`,
+      description: `Khách "${debtor.name}" (PIN: ${debtor.pin}) đã bấm ${channel} tới chủ sổ (${contactPhone}). Dư nợ hiện tại: ${formatVND(curBal)}.`,
+      debtorId: debtor.id,
+      debtorName: debtor.name,
+      amount: curBal !== 0 ? Math.abs(curBal) : undefined,
+      beforeState: 'Màn hình tra cứu cá nhân',
+      afterState: `Mở liên hệ ${channel} (${contactPhone})`,
+      changes: [
+        { fieldLabel: 'Kênh liên hệ', before: '-', after: channel },
+        { fieldLabel: 'SĐT chủ sổ', before: '-', after: contactPhone },
+      ],
+      metadata: {
+        pin: debtor.pin,
+        contactChannel: channel,
+        contactPhone,
+        balance: curBal,
+      },
+    });
+  };
+
+  const handleOpenQrModal = () => {
+    triggerHaptic('light');
+    setShowQrModal(true);
+    if (debtor) {
+      const curBal = getDebtorBalance(debtor.id, transactions);
+      recordAuditLog({
+        action: 'VIEW_RECEIPT',
+        actor: `Khách: ${debtor.name}`,
+        title: `Khách mở mã QR thanh toán: ${debtor.name}`,
+        description: `Khách "${debtor.name}" (PIN: ${debtor.pin}) đã mở popup quét mã VietQR thanh toán số tiền ${formatVND(curBal)}.`,
+        debtorId: debtor.id,
+        debtorName: debtor.name,
+        amount: curBal > 0 ? curBal : undefined,
+        beforeState: 'Thanh công cụ đáy màn hình',
+        afterState: 'Đang mở popup mã QR thanh toán',
+        metadata: {
+          pin: debtor.pin,
+          qrTemplate: activeSettings.vietQrTemplate || 'compact2',
+          balance: curBal,
+        },
+      });
+    }
+  };
+
+  const handleOpenContactModal = () => {
+    triggerHaptic('light');
+    setShowContactModal(true);
+    if (debtor) {
+      const curBal = getDebtorBalance(debtor.id, transactions);
+      recordAuditLog({
+        action: 'SHARE_REMINDER',
+        actor: `Khách: ${debtor.name}`,
+        title: `Khách mở hộp thoại liên hệ nhận tiền: ${debtor.name}`,
+        description: `Khách "${debtor.name}" (PIN: ${debtor.pin}) đã mở hộp thoại liên hệ chủ sổ để đối soát/nhận lại ${formatVND(Math.abs(curBal))}.`,
+        debtorId: debtor.id,
+        debtorName: debtor.name,
+        amount: Math.abs(curBal),
+        beforeState: 'Thanh công cụ đáy màn hình',
+        afterState: 'Đang mở hộp thoại liên hệ chủ sổ',
+        metadata: {
+          pin: debtor.pin,
+          contactPhone: contactPhone || undefined,
+          balance: curBal,
+        },
+      });
     }
   };
 
@@ -463,7 +605,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setShowPin(!showPin)}
+              onClick={handleToggleShowPin}
               className="p-1 text-slate-400 hover:text-slate-700 active:scale-90 rounded-md hover:bg-slate-200/80 transition-all cursor-pointer"
               title={showPin ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
             >
@@ -736,6 +878,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                         </button>
                         <a
                           href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                          onClick={() => logGuestContact('Gọi điện')}
                           className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 text-xs font-semibold text-emerald-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                           title="Gọi điện cho chủ sổ"
                         >
@@ -1044,7 +1187,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setShowQrModal(true)}
+                    onClick={handleOpenQrModal}
                     className="px-3 sm:px-4 py-2 sm:py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
                   >
                     <QrCode className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
@@ -1086,6 +1229,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <a
                         href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                        onClick={() => logGuestContact('Gọi điện')}
                         className="px-3 sm:px-4 py-2 sm:py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
                         title="Bấm để gọi điện ngay cho chủ sổ"
                       >
@@ -1096,6 +1240,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                         href={`https://zalo.me/${contactPhone.replace(/\D/g, '')}`}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => logGuestContact('Zalo')}
                         className="px-2.5 sm:px-3 py-2 sm:py-2.5 bg-blue-50 hover:bg-blue-100 active:bg-blue-200 text-blue-700 border border-blue-200/80 rounded-xl text-xs sm:text-sm font-bold transition-all hidden xs:inline-flex items-center gap-1 active:scale-95"
                         title="Nhắn tin qua Zalo cho chủ sổ"
                       >
@@ -1105,7 +1250,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setShowContactModal(true)}
+                      onClick={handleOpenContactModal}
                       className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
                     >
                       <Phone className="w-3.5 h-3.5" />
@@ -1298,6 +1443,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                     <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                       <a
                         href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                        onClick={() => logGuestContact('Gọi điện')}
                         className="py-2.5 sm:py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
                       >
                         <Phone className="w-4 h-4" />
@@ -1307,6 +1453,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                         href={`https://zalo.me/${contactPhone.replace(/\D/g, '')}`}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => logGuestContact('Zalo')}
                         className="py-2.5 sm:py-3 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
                       >
                         <ExternalLink className="w-4 h-4" />

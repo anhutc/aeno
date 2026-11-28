@@ -862,6 +862,7 @@ export function getAuditEnvironmentContext(): Record<string, any> {
 
 let pendingRemoteAuditLogs: AuditLog[] = [];
 let remoteAuditPushTimer: ReturnType<typeof setTimeout> | null = null;
+const clientPushRetries = new Map<string, number>();
 
 export function flushPendingAuditLogs(useKeepAlive = false): void {
   if (typeof window === 'undefined' || pendingRemoteAuditLogs.length === 0) return;
@@ -871,6 +872,33 @@ export function flushPendingAuditLogs(useKeepAlive = false): void {
     remoteAuditPushTimer = null;
   }
 
+  const requeueBatch = () => {
+    const retryItems: AuditLog[] = [];
+    for (const item of batch) {
+      if (!item?.id) continue;
+      const tries = (clientPushRetries.get(item.id) || 0) + 1;
+      if (tries <= 3) {
+        clientPushRetries.set(item.id, tries);
+        retryItems.push(item);
+      } else {
+        clientPushRetries.delete(item.id);
+      }
+    }
+    if (retryItems.length > 0) {
+      const existing = new Set(pendingRemoteAuditLogs.map((l) => l.id));
+      pendingRemoteAuditLogs = [
+        ...retryItems.filter((l) => !existing.has(l.id)),
+        ...pendingRemoteAuditLogs,
+      ].slice(-200);
+      if (!remoteAuditPushTimer && !useKeepAlive) {
+        remoteAuditPushTimer = setTimeout(() => {
+          remoteAuditPushTimer = null;
+          flushPendingAuditLogs(false);
+        }, 2000);
+      }
+    }
+  };
+
   try {
     const bodyStr = JSON.stringify({ logs: batch });
     const allowKeepAlive = useKeepAlive && bodyStr.length < 48000;
@@ -879,11 +907,27 @@ export function flushPendingAuditLogs(useKeepAlive = false): void {
       headers: { 'Content-Type': 'application/json' },
       body: bodyStr,
       keepalive: allowKeepAlive,
-    }).catch(() => {
-      // ignore offline or transient errors
-    });
+    })
+      .then((res) => {
+        if (res.ok) {
+          for (const item of batch) {
+            if (item?.id) clientPushRetries.delete(item.id);
+          }
+          if (pendingRemoteAuditLogs.length > 0 && !remoteAuditPushTimer && !useKeepAlive) {
+            remoteAuditPushTimer = setTimeout(() => {
+              remoteAuditPushTimer = null;
+              flushPendingAuditLogs(false);
+            }, 300);
+          }
+        } else {
+          requeueBatch();
+        }
+      })
+      .catch(() => {
+        requeueBatch();
+      });
   } catch {
-    // ignore
+    requeueBatch();
   }
 }
 
@@ -900,7 +944,9 @@ function queueRemoteAuditLogPush(log: AuditLog): void {
   if (typeof window === 'undefined') return;
   if (!log.id || log.id.startsWith('log-init-')) return;
 
-  pendingRemoteAuditLogs.push(log);
+  if (!pendingRemoteAuditLogs.some((l) => l.id === log.id)) {
+    pendingRemoteAuditLogs.push(log);
+  }
   const isUrgent =
     log.action === 'AUTO_LOCK' ||
     log.action === 'LOGOUT' ||
@@ -974,7 +1020,7 @@ export function parseAuditTimestampMs(ts?: unknown, id?: string): number | null 
 
 export function recordAuditLog(
   log: Omit<AuditLog, 'id' | 'timestamp'> & { timestamp?: string },
-  options?: { skipRemoteSync?: boolean }
+  options?: { skipRemoteSync?: boolean; id?: string }
 ): AuditLog {
   let ts = log.timestamp || new Date().toISOString();
   try {
@@ -996,9 +1042,14 @@ export function recordAuditLog(
     // ignore
   }
 
+  const resolvedId =
+    typeof options?.id === 'string' && options.id.trim()
+      ? options.id.trim()
+      : `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
   const newLog: AuditLog = {
     ...log,
-    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: resolvedId,
     timestamp: ts,
     metadata: {
       recordedAtLocal: localTimeStr,
@@ -1013,7 +1064,7 @@ export function recordAuditLog(
 
   try {
     const currentLogs = loadAuditLogs();
-    const updated = [newLog, ...currentLogs];
+    const updated = [newLog, ...currentLogs.filter((item) => item.id !== newLog.id)];
     saveAuditLogs(updated);
     // Mark as initialized/active so it won't revert to initial sample data
     safeSetItem(STORAGE_KEYS.AUDIT_LOGS_CLEARED, 'true');

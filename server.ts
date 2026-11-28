@@ -23,6 +23,7 @@ import {
   saveSettingsToSheets,
   guestReportPaymentToSheets,
   uploadBillImageToDrive,
+  getRemoteSyncVersionFromSheets,
   createSnapshotBackup,
   listSnapshotBackups,
   restoreSnapshotBackup,
@@ -263,6 +264,7 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 const SKIP_FULL_HYDRATION_PREFIXES = [
   '/api/health',
+  '/api/sync/',
   '/api/settings',
   '/api/auth/login',
   '/api/guest/lookup',
@@ -337,11 +339,106 @@ const authMiddleware = (
   return res.status(401).json({ success: false, message: 'Yêu cầu mật khẩu chủ sổ!' });
 };
 
+// --- REAL-TIME MULTI-DEVICE SYNC ENGINE (SSE + REVISION) ---
+type ServerSyncScope = 'all' | 'debtors' | 'transactions' | 'parties' | 'settings' | 'logs';
+let serverSyncRevision = Date.now();
+let lastSyncScope: ServerSyncScope = 'all';
+let lastSyncEventAt = new Date().toISOString();
+let lastRemoteSyncRevision = 0;
+let lastRemoteVersionCheckAt = 0;
+const sseSyncClients = new Set<express.Response>();
+
+function broadcastSyncEvent(scope: ServerSyncScope = 'all', debtorId?: string) {
+  serverSyncRevision = Math.max(Date.now(), serverSyncRevision + 1);
+  lastSyncScope = scope;
+  lastSyncEventAt = new Date().toISOString();
+  const payload = JSON.stringify({
+    revision: serverSyncRevision,
+    scope,
+    ...(debtorId ? { debtorId } : {}),
+    at: lastSyncEventAt,
+  });
+  for (const client of sseSyncClients) {
+    try {
+      client.write(`event: sync\ndata: ${payload}\n\n`);
+    } catch {
+      sseSyncClients.delete(client);
+    }
+  }
+}
+
+app.get('/api/sync/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, no-transform, must-revalidate');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof (res as any).flushHeaders === 'function') {
+    (res as any).flushHeaders();
+  }
+
+  sseSyncClients.add(res);
+  try {
+    res.write(
+      `event: ready\ndata: ${JSON.stringify({
+        revision: serverSyncRevision,
+        scope: lastSyncScope,
+        at: lastSyncEventAt,
+      })}\n\n`
+    );
+  } catch {
+    sseSyncClients.delete(res);
+    return;
+  }
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(`: keepalive ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(keepAlive);
+      sseSyncClients.delete(res);
+    }
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseSyncClients.delete(res);
+  });
+});
+
+app.get('/api/sync/version', async (req, res) => {
+  const checkRemote = req.query.remote === '1' || req.query.remote === 'true';
+  if (checkRemote && Date.now() - lastRemoteVersionCheckAt >= 4000) {
+    lastRemoteVersionCheckAt = Date.now();
+    try {
+      const remoteInfo = await getRemoteSyncVersionFromSheets(resolveRequestScriptUrl(req));
+      if (remoteInfo && remoteInfo.syncRevision > 0) {
+        if (lastRemoteSyncRevision > 0 && remoteInfo.syncRevision > lastRemoteSyncRevision) {
+          lastFullSyncAt = 0;
+          lastSettingsSyncAt = 0;
+          broadcastSyncEvent('all');
+        }
+        lastRemoteSyncRevision = remoteInfo.syncRevision;
+      }
+    } catch {
+      // ignore transient check failures
+    }
+  }
+  return res.json({
+    success: true,
+    revision: serverSyncRevision,
+    remoteRevision: lastRemoteSyncRevision || null,
+    scope: lastSyncScope,
+    at: lastSyncEventAt,
+    connectedClients: sseSyncClients.size,
+  });
+});
+
 // --- HEALTH CHECK ---
 app.get('/api/health', async (_req, res) => {
   res.json({
     status: 'ok',
     time: new Date().toISOString(),
+    syncRevision: serverSyncRevision,
   });
 });
 
@@ -732,7 +829,7 @@ app.post('/api/auth/login', async (req, res) => {
   const startedAt = Date.now();
   const clientMeta = extractRequestClientInfo(req);
   try {
-    const { password } = req.body || {};
+    const { password, methodHint, auditLogId, clientEnv } = req.body || {};
     const inputPass = String(password || '').trim();
     const reqUrl = resolveRequestScriptUrl(req);
     const cfg = getActiveSheetsConfig(reqUrl);
@@ -807,18 +904,65 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     if (isMatched) {
+      const authLatencyMs = Date.now() - startedAt;
+      const matchedBy = isPhoneMatch ? 'Số điện thoại chủ sổ' : 'Mật khẩu quản trị';
+      const usedMethod = methodHint === 'FACE_ID' ? 'FaceID / Sinh trắc học' : matchedBy;
+      const loginStats = {
+        debtorsCount: Array.isArray(db.debtors) ? db.debtors.length : 0,
+        transactionsCount: Array.isArray(db.transactions) ? db.transactions.length : 0,
+        partiesCount: Array.isArray(db.parties) ? db.parties.length : 0,
+      };
+      const safeEnv = clientEnv && typeof clientEnv === 'object' ? clientEnv : {};
+      const deviceDesc = typeof safeEnv.device === 'string' && safeEnv.device ? safeEnv.device : 'Web';
+      const appModeDesc = typeof safeEnv.appMode === 'string' && safeEnv.appMode ? ` (${safeEnv.appMode})` : '';
+      const ownerName = db.settings?.ownerName || 'Admin';
+
+      const recordedLoginLog = await recordServerAuditLog(
+        {
+          id: typeof auditLogId === 'string' ? auditLogId : undefined,
+          action: methodHint === 'FACE_ID' ? 'BIOMETRIC_AUTH' : 'LOGIN_SUCCESS',
+          actor: `Chủ Sổ (${ownerName})`,
+          title: methodHint === 'FACE_ID' ? 'Đăng nhập quản trị bằng FaceID / Vân tay' : 'Đăng nhập quản trị thành công',
+          description: `Chủ sổ "${ownerName}" xác thực thành công qua ${usedMethod} (Cloud Server). IP: ${clientMeta.clientIp}${clientMeta.locationHint ? ` (${clientMeta.locationHint})` : ''} · Thiết bị: ${deviceDesc}${appModeDesc}. Quy mô sổ: ${loginStats.debtorsCount} người nợ, ${loginStats.transactionsCount} giao dịch, ${loginStats.partiesCount} cuộc chia bill.`,
+          beforeState: 'Chưa đăng nhập (Phiên khóa)',
+          afterState: `Đã mở khóa phiên quản trị qua ${usedMethod} · IP ${clientMeta.clientIp}${clientMeta.locationHint ? ` (${clientMeta.locationHint})` : ''}`,
+          changes: [
+            { fieldLabel: 'Phương thức xác thực', before: 'Chưa xác thực', after: usedMethod },
+            { fieldLabel: 'Kênh kiểm tra', before: '-', after: 'Cloud Server' },
+            { fieldLabel: 'Địa chỉ IP', before: '-', after: clientMeta.clientIp },
+            ...(clientMeta.locationHint ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: clientMeta.locationHint }] : []),
+            { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${deviceDesc}${appModeDesc}` },
+            ...(typeof safeEnv.networkInfo === 'string' && safeEnv.networkInfo ? [{ fieldLabel: 'Kết nối mạng', before: '-', after: safeEnv.networkInfo }] : []),
+            { fieldLabel: 'Độ trễ xác thực', before: '-', after: `${authLatencyMs} ms` },
+            { fieldLabel: 'Quy mô dữ liệu sổ', before: '-', after: `${loginStats.debtorsCount} người nợ · ${loginStats.transactionsCount} GD · ${loginStats.partiesCount} cuộc vui` },
+          ],
+          metadata: {
+            ...safeEnv,
+            authChannel: 'Cloud Server',
+            loginMethod: usedMethod,
+            ownerName,
+            debtorsCount: loginStats.debtorsCount,
+            transactionsCount: loginStats.transactionsCount,
+            partiesCount: loginStats.partiesCount,
+            clientIp: clientMeta.clientIp,
+            ...(clientMeta.locationHint ? { locationHint: clientMeta.locationHint } : {}),
+            authLatencyMs,
+            ...(clientMeta.serverOrigin ? { serverOrigin: clientMeta.serverOrigin } : {}),
+            serverTime: clientMeta.serverTime,
+          },
+        },
+        { scriptUrl: cfg.appsScriptUrl, flushWaitMs: 1800 }
+      );
+
       return res.json({
         success: true,
         token: OWNER_TOKEN,
         settings: db.settings,
         clientMeta,
-        authLatencyMs: Date.now() - startedAt,
-        matchedBy: isPhoneMatch ? 'Số điện thoại chủ sổ' : 'Mật khẩu quản trị',
-        loginStats: {
-          debtorsCount: Array.isArray(db.debtors) ? db.debtors.length : 0,
-          transactionsCount: Array.isArray(db.transactions) ? db.transactions.length : 0,
-          partiesCount: Array.isArray(db.parties) ? db.parties.length : 0,
-        },
+        authLatencyMs,
+        matchedBy,
+        auditLogId: recordedLoginLog?.id,
+        loginStats,
       });
     }
 
@@ -977,8 +1121,15 @@ async function loadFreshDatabaseForMutation(overrideUrl?: string): Promise<{
   return { db, targetUrl: cfg.appsScriptUrl };
 }
 
-async function persistFullStateToSheets(db: SheetsDatabaseSchema, overrideUrl?: string) {
+async function persistFullStateToSheets(
+  db: SheetsDatabaseSchema,
+  overrideUrl?: string,
+  syncScope: ServerSyncScope = 'all'
+) {
   const synced = await saveAllDataToSheets(db, overrideUrl);
+  if (synced.syncRevision && synced.syncRevision > lastRemoteSyncRevision) {
+    lastRemoteSyncRevision = synced.syncRevision;
+  }
   const committed: SheetsDatabaseSchema = {
     debtors: synced.debtors,
     transactions: synced.transactions,
@@ -994,6 +1145,7 @@ async function persistFullStateToSheets(db: SheetsDatabaseSchema, overrideUrl?: 
   lastFullSyncAt = Date.now();
   lastSettingsSyncAt = Date.now();
   clearSheetsError();
+  broadcastSyncEvent(syncScope);
 }
 
 app.post('/api/owner/debtor', authMiddleware, async (req, res) => {
@@ -1513,6 +1665,7 @@ app.put('/api/owner/settings', authMiddleware, async (req, res) => {
       isSheetsSettingsLoaded = true;
       lastSettingsSyncAt = Date.now();
       clearSheetsError();
+      broadcastSyncEvent('settings');
       return mergedSettings;
     });
     return res.json({ success: true, settings: savedSettings });
@@ -1640,14 +1793,142 @@ const handleResetSampleData = async (req: express.Request, res: express.Response
 app.post('/api/owner/reset-sample', handleResetSampleData);
 app.post('/api/owner/reset-sample-data', handleResetSampleData);
 
+function toEntityTimestampMs(item: any): number {
+  const raw = item?.updatedAt || item?.createdAt || item?.date || '';
+  const parsed = raw ? Date.parse(String(raw)) : NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function smartMergeRecordsById<T extends { id: string }>(
+  remoteList: T[],
+  localList: T[],
+  deletedIds: Set<string>
+): T[] {
+  const map = new Map<string, T>();
+  for (const item of remoteList || []) {
+    if (item?.id && !deletedIds.has(item.id)) {
+      map.set(item.id, item);
+    }
+  }
+  for (const item of localList || []) {
+    if (!item?.id || deletedIds.has(item.id)) continue;
+    const existing = map.get(item.id);
+    if (!existing) {
+      map.set(item.id, item);
+    } else if (toEntityTimestampMs(item) > toEntityTimestampMs(existing)) {
+      map.set(item.id, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
 const handleSyncAllData = async (req: express.Request, res: express.Response) => {
   const reqUrl = resolveRequestScriptUrl(req);
+  const rawMode = String(req.body?.mode || 'SMART').toUpperCase();
+  const mode: 'SMART' | 'PULL' | 'PUSH' =
+    rawMode === 'PULL' ? 'PULL' : rawMode === 'PUSH' ? 'PUSH' : 'SMART';
+
   try {
     const result = await withSheetsWriteLock(async () => {
-      if (!isSheetsSettingsLoaded) {
-        await ensureSheetsSettingsSync(false, reqUrl);
-      }
       const clientData = req.body || {};
+      const cfg = getActiveSheetsConfig(reqUrl);
+      const targetUrl =
+        (typeof clientData?.settings?.googleAppsScriptUrl === 'string' &&
+        clientData.settings.googleAppsScriptUrl.trim().startsWith('https://script.google.com/')
+          ? clientData.settings.googleAppsScriptUrl.trim()
+          : '') ||
+        cfg.appsScriptUrl ||
+        reqUrl;
+
+      if (!targetUrl) {
+        throw new RouteValidationError(503, 'Chưa cấu hình URL Google Apps Script Web App.', 'SHEETS_NOT_CONFIGURED');
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (mode === 'PULL') {
+        const remote = await loadAllDataFromSheets(targetUrl);
+        if (remote.syncRevision && remote.syncRevision > lastRemoteSyncRevision) {
+          lastRemoteSyncRevision = remote.syncRevision;
+        }
+        const pulledDb: SheetsDatabaseSchema = {
+          debtors: Array.isArray(remote.debtors) ? remote.debtors : [],
+          transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
+          parties: Array.isArray(remote.parties) ? remote.parties : [],
+          settings: {
+            ...remote.settings,
+            googleAppsScriptUrl: targetUrl,
+            lastGoogleSheetSyncAt: nowIso,
+          },
+        };
+        saveDatabase(pulledDb);
+        isSheetsDataLoaded = true;
+        isSheetsSettingsLoaded = true;
+        lastFullSyncAt = Date.now();
+        lastSettingsSyncAt = Date.now();
+        clearSheetsError();
+        broadcastSyncEvent('all');
+        return pulledDb;
+      }
+
+      if (mode === 'SMART') {
+        const remote = await loadAllDataFromSheets(targetUrl);
+        if (remote.syncRevision && remote.syncRevision > lastRemoteSyncRevision) {
+          lastRemoteSyncRevision = remote.syncRevision;
+        }
+        const deletedDebtors = new Set<string>(
+          Array.isArray(clientData.deletedDebtorIds) ? clientData.deletedDebtorIds : []
+        );
+        const deletedTxs = new Set<string>(
+          Array.isArray(clientData.deletedTxIds) ? clientData.deletedTxIds : []
+        );
+        const deletedParties = new Set<string>(
+          Array.isArray(clientData.deletedPartyIds) ? clientData.deletedPartyIds : []
+        );
+
+        const localDebtors: Debtor[] = Array.isArray(clientData.debtors) ? clientData.debtors : [];
+        const localTxs: Transaction[] = Array.isArray(clientData.transactions) ? clientData.transactions : [];
+        const localParties: PartySplit[] = Array.isArray(clientData.parties) ? clientData.parties : [];
+
+        const mergedDebtors = smartMergeRecordsById(remote.debtors || [], localDebtors, deletedDebtors);
+        const validDebtorIds = new Set(mergedDebtors.map((d) => d.id));
+        const mergedTxs = smartMergeRecordsById(remote.transactions || [], localTxs, deletedTxs)
+          .filter((tx) => !tx.debtorId || validDebtorIds.has(tx.debtorId))
+          .sort(
+            (a, b) =>
+              new Date(b.date || b.createdAt || 0).getTime() -
+              new Date(a.date || a.createdAt || 0).getTime()
+          );
+        const mergedParties = smartMergeRecordsById(remote.parties || [], localParties, deletedParties);
+
+        const baseSettings = remote.settings || getDatabase().settings;
+        const incomingSettings =
+          clientData.settings && typeof clientData.settings === 'object' ? clientData.settings : {};
+        const existingPass = (baseSettings?.ownerPassword || '').trim();
+        const mergedSettings: AppSettings = {
+          ...baseSettings,
+          ...incomingSettings,
+          googleAppsScriptUrl: targetUrl,
+          ...(existingPass && !incomingSettings.ownerPassword ? { ownerPassword: existingPass } : {}),
+          lastGoogleSheetSyncAt: nowIso,
+        };
+
+        const smartDb: SheetsDatabaseSchema = {
+          debtors: mergedDebtors,
+          transactions: mergedTxs,
+          parties: mergedParties,
+          settings: mergedSettings,
+        };
+
+        await persistFullStateToSheets(smartDb, targetUrl, 'all');
+        saveSheetsConfig(targetUrl, smartDb.settings.googleSheetUrl);
+        return smartDb;
+      }
+
+      // Explicit PUSH mode
+      if (!isSheetsSettingsLoaded) {
+        await ensureSheetsSettingsSync(false, targetUrl);
+      }
       const currentDb = getDatabase();
       const nextDb: SheetsDatabaseSchema = {
         debtors: Array.isArray(clientData.debtors) ? [...clientData.debtors] : [...currentDb.debtors],
@@ -1655,34 +1936,38 @@ const handleSyncAllData = async (req: express.Request, res: express.Response) =>
           ? [...clientData.transactions]
           : [...currentDb.transactions],
         parties: Array.isArray(clientData.parties) ? [...clientData.parties] : [...currentDb.parties],
-        settings: { ...currentDb.settings },
+        settings: {
+          ...currentDb.settings,
+          googleAppsScriptUrl: targetUrl,
+          lastGoogleSheetSyncAt: nowIso,
+        },
       };
 
       if (clientData.settings && typeof clientData.settings === 'object') {
-        const existingScriptUrl = (currentDb.settings?.googleAppsScriptUrl || '').trim();
         const existingPass = (currentDb.settings?.ownerPassword || '').trim();
         nextDb.settings = {
           ...currentDb.settings,
           ...clientData.settings,
-          ...(existingScriptUrl && !clientData.settings.googleAppsScriptUrl
-            ? { googleAppsScriptUrl: existingScriptUrl }
-            : {}),
+          googleAppsScriptUrl: targetUrl,
           ...(existingPass && !clientData.settings.ownerPassword
             ? { ownerPassword: existingPass }
             : {}),
+          lastGoogleSheetSyncAt: nowIso,
         };
       }
 
-      await persistFullStateToSheets(nextDb, reqUrl);
-      if (nextDb.settings.googleAppsScriptUrl?.trim().startsWith('https://script.google.com/')) {
-        saveSheetsConfig(nextDb.settings.googleAppsScriptUrl.trim(), nextDb.settings.googleSheetUrl);
-      }
+      await persistFullStateToSheets(nextDb, targetUrl, 'all');
+      saveSheetsConfig(targetUrl, nextDb.settings.googleSheetUrl);
       return nextDb;
     });
 
     return res.json({
       success: true,
-      message: `Đã lưu và đồng bộ toàn bộ ${result.debtors.length} người nợ, ${result.transactions.length} giao dịch, ${result.parties.length} đợt chia tiền lên Google Sheets thành công!`,
+      mode,
+      message:
+        mode === 'PULL'
+          ? `Đã tải mới ${result.debtors.length} người nợ, ${result.transactions.length} giao dịch, ${result.parties.length} đợt chia tiền từ Google Sheets!`
+          : `Đã đồng bộ tức thì 5 Tab Google Sheets (${result.debtors.length} người nợ, ${result.transactions.length} giao dịch, ${result.parties.length} đợt chia tiền)!`,
       debtors: result.debtors,
       transactions: result.transactions,
       parties: result.parties,
@@ -1692,9 +1977,16 @@ const handleSyncAllData = async (req: express.Request, res: express.Response) =>
         transactionsCount: result.transactions.length,
         partiesCount: result.parties.length,
       },
-      syncedAt: new Date().toISOString(),
+      syncedAt: result.settings?.lastGoogleSheetSyncAt || new Date().toISOString(),
     });
   } catch (err: any) {
+    if (err instanceof RouteValidationError) {
+      return res.status(err.status).json({
+        success: false,
+        code: err.code,
+        message: err.message,
+      });
+    }
     const info = recordSheetsError(err);
     return res.status(503).json({
       success: false,
@@ -1888,6 +2180,7 @@ app.post('/api/sheets/configure', authMiddleware, async (req, res) => {
     }
     // Heal Tab 5 if it previously stored a stale/old Apps Script URL
     saveSettingsToSheets(hydratedDb.settings, rawUrl).catch(() => {});
+    broadcastSyncEvent('all');
     return res.json({
       success: true,
       configured: true,
@@ -2187,12 +2480,16 @@ app.post(['/api/sheets/force-sync', '/api/firestore/force-sync'], authMiddleware
     } else {
       const fresh = await withSheetsWriteLock(async () => {
         const loaded = await loadAllDataFromSheets(reqUrl);
+        if (loaded.syncRevision && loaded.syncRevision > lastRemoteSyncRevision) {
+          lastRemoteSyncRevision = loaded.syncRevision;
+        }
         inMemoryDb = loaded;
         isSheetsDataLoaded = true;
         isSheetsSettingsLoaded = true;
         lastFullSyncAt = Date.now();
         lastSettingsSyncAt = Date.now();
         clearSheetsError();
+        broadcastSyncEvent('all');
         return loaded;
       });
       return res.json({
@@ -2364,20 +2661,25 @@ function resolveLogScriptUrl(overrideUrl?: string): string {
   return sUrl.startsWith('https://script.google.com/') ? sUrl : '';
 }
 
+let isFlushingAppsScriptLogs = false;
+const appsScriptLogRetries = new Map<string, number>();
+
 async function flushPendingLogsToAppsScript(overrideUrl?: string) {
-  if (pendingAppsScriptLogs.length === 0) return;
+  if (isFlushingAppsScriptLogs || pendingAppsScriptLogs.length === 0) return;
   const scriptUrl = resolveLogScriptUrl(overrideUrl);
   if (!scriptUrl) {
     pendingAppsScriptLogs = [];
     return;
   }
 
+  isFlushingAppsScriptLogs = true;
   const db = getDatabase();
   const batch = pendingAppsScriptLogs.splice(0, 100);
+  let delivered = false;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    await fetch(scriptUrl, {
+    const timer = setTimeout(() => controller.abort(), 14000);
+    const response = await fetch(scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
@@ -2390,15 +2692,50 @@ async function flushPendingLogsToAppsScript(overrideUrl?: string) {
       signal: controller.signal,
     });
     clearTimeout(timer);
+
+    if (response.ok) {
+      const text = await response.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && (parsed.success === true || parsed.status === 'ok')) {
+          delivered = true;
+        }
+      } catch {
+        // Non-JSON response means Apps Script did not confirm persistence
+      }
+    }
   } catch (err: any) {
     console.warn('Apps Script APPEND_LOGS bridge notice:', err?.message || err);
+  } finally {
+    if (delivered) {
+      for (const item of batch) {
+        if (item?.id) appsScriptLogRetries.delete(item.id);
+      }
+    } else {
+      const requeue: AuditLog[] = [];
+      for (const item of batch) {
+        if (!item?.id) continue;
+        const tries = (appsScriptLogRetries.get(item.id) || 0) + 1;
+        if (tries <= 4) {
+          appsScriptLogRetries.set(item.id, tries);
+          requeue.push(item);
+        } else {
+          appsScriptLogRetries.delete(item.id);
+        }
+      }
+      if (requeue.length > 0) {
+        pendingAppsScriptLogs = [...requeue, ...pendingAppsScriptLogs].slice(-500);
+      }
+    }
+    isFlushingAppsScriptLogs = false;
   }
 
   if (!IS_VERCEL && pendingAppsScriptLogs.length > 0) {
+    if (appsScriptFlushTimer) clearTimeout(appsScriptFlushTimer);
     appsScriptFlushTimer = setTimeout(() => {
       appsScriptFlushTimer = null;
       flushPendingLogsToAppsScript(overrideUrl);
-    }, 1000);
+    }, delivered ? 400 : 1800);
   }
 }
 
@@ -2421,8 +2758,60 @@ function queueLogsForAppsScript(logs: AuditLog[], overrideUrl?: string) {
     appsScriptFlushTimer = setTimeout(() => {
       appsScriptFlushTimer = null;
       flushPendingLogsToAppsScript(overrideUrl);
-    }, 900);
+    }, 600);
   }
+}
+
+function formatServerVnd(amount: number): string {
+  return `${new Intl.NumberFormat('vi-VN').format(Math.round(amount || 0))} VNĐ`;
+}
+
+async function recordServerAuditLog(
+  rawInput: {
+    id?: string;
+    action: AuditLog['action'];
+    actor: string;
+    title: string;
+    description: string;
+    debtorId?: string;
+    debtorName?: string;
+    amount?: number;
+    beforeState?: string;
+    afterState?: string;
+    changes?: Array<{ field?: string; fieldLabel: string; before: string; after: string }>;
+    metadata?: Record<string, any>;
+  },
+  options?: { scriptUrl?: string; flushWaitMs?: number }
+): Promise<AuditLog | null> {
+  const clearedAtMs = getEffectiveServerAuditClearedAtMs();
+  const nowMs = Math.max(Date.now(), clearedAtMs > 0 ? clearedAtMs + 1 : 0);
+  const safeId =
+    typeof rawInput.id === 'string' && rawInput.id.trim()
+      ? rawInput.id.trim().slice(0, 120)
+      : `log-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
+  const safeIso = new Date(nowMs).toISOString();
+
+  const clean = sanitizeAuditLogInput({
+    ...rawInput,
+    id: safeId,
+    timestamp: safeIso,
+  });
+  if (!clean) return null;
+
+  const newlyAdded = mergeIntoServerAuditLogs([clean]);
+  const scriptUrl = resolveLogScriptUrl(options?.scriptUrl);
+  if (scriptUrl) {
+    queueLogsForAppsScript(newlyAdded.length > 0 ? newlyAdded : [clean], scriptUrl);
+    const waitMs = options?.flushWaitMs ?? (IS_VERCEL ? 3500 : 1800);
+    if (waitMs > 0 && pendingAppsScriptLogs.length > 0) {
+      await Promise.race([
+        flushPendingLogsToAppsScript(scriptUrl),
+        new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
+      ]);
+    }
+  }
+  broadcastSyncEvent('logs');
+  return clean;
 }
 
 app.post('/api/audit-logs/push', async (req, res) => {
@@ -2441,9 +2830,15 @@ app.post('/api/audit-logs/push', async (req, res) => {
       const clean = sanitizeAuditLogInput(raw);
       if (clean) {
         const cleanMs = parseServerAuditTimestampMs(clean.timestamp, clean.id);
-        // Ignore stale delayed logs from before the user cleared audit logs
-        if (clearedAtMs > 0 && (cleanMs === null || cleanMs <= clearedAtMs)) {
-          continue;
+        // Only reject stale logs genuinely recorded more than 2 minutes before audit clear.
+        // Minor device clock skew for live events is normalized just past the clear watermark.
+        if (clearedAtMs > 0) {
+          if (cleanMs !== null && cleanMs < clearedAtMs - 120000) {
+            continue;
+          }
+          if (cleanMs === null || cleanMs <= clearedAtMs) {
+            clean.timestamp = new Date(Math.max(Date.now(), clearedAtMs + 1)).toISOString();
+          }
         }
         clean.metadata = {
           ...(clean.metadata || {}),
@@ -2464,11 +2859,15 @@ app.post('/api/audit-logs/push', async (req, res) => {
     const scriptUrl = resolveLogScriptUrl(reqUrl);
     queueLogsForAppsScript(newlyAdded.length > 0 ? newlyAdded : validLogs, scriptUrl);
 
-    if (IS_VERCEL && pendingAppsScriptLogs.length > 0) {
+    if (scriptUrl && pendingAppsScriptLogs.length > 0) {
       await Promise.race([
         flushPendingLogsToAppsScript(scriptUrl),
-        new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+        new Promise<void>((resolve) => setTimeout(resolve, IS_VERCEL ? 4000 : 1800)),
       ]);
+    }
+
+    if (newlyAdded.length > 0) {
+      broadcastSyncEvent('logs');
     }
 
     return res.json({
@@ -2535,6 +2934,7 @@ app.post('/api/owner/audit-logs/clear', authMiddleware, async (req, res) => {
       ]).catch(() => {});
     }
 
+    broadcastSyncEvent('logs');
     return res.json({
       success: true,
       clearedAt: clearedIso,
@@ -2652,7 +3052,9 @@ app.post('/api/guest/lookup', async (req, res) => {
   const clientMeta = extractRequestClientInfo(req);
   try {
     const reqUrl = resolveRequestScriptUrl(req);
-    const { pin, fresh } = req.body || {};
+    const { pin, fresh, silent, auditLogId, clientEnv } = req.body || {};
+    const isSilent = Boolean(silent);
+    const safeEnv = clientEnv && typeof clientEnv === 'object' ? clientEnv : {};
     if (!pin || typeof pin !== 'string') {
       return res.status(400).json({
         success: false,
@@ -2718,13 +3120,52 @@ app.post('/api/guest/lookup', async (req, res) => {
       }
     }
 
+    const authLatencyMs = Date.now() - startedAt;
+
     if (!targetDebtor) {
+      let failedAuditLogId: string | undefined;
+      if (!isSilent) {
+        const maskedPin = cleanPin.length > 2 ? `${cleanPin.slice(0, 1)}***${cleanPin.slice(-1)}` : '***';
+        const deviceDesc = typeof safeEnv.device === 'string' && safeEnv.device ? safeEnv.device : 'Web';
+        const networkDesc = typeof safeEnv.networkInfo === 'string' && safeEnv.networkInfo ? safeEnv.networkInfo : 'Online';
+        const recordedFail = await recordServerAuditLog(
+          {
+            id: typeof auditLogId === 'string' ? auditLogId : undefined,
+            action: 'LOOKUP_FAILED',
+            actor: 'Khách vãng lai',
+            title: 'Khách tra cứu / đăng nhập sai mã',
+            description: `Nhập mã không hợp lệ "${maskedPin}" (${cleanPin.length} ký tự) · IP: ${clientMeta.clientIp}${clientMeta.locationHint ? ` (${clientMeta.locationHint})` : ''} · Thiết bị: ${deviceDesc}.`,
+            beforeState: 'Chưa xác thực',
+            afterState: `Từ chối xem thông tin (Sai mã PIN · IP ${clientMeta.clientIp})`,
+            changes: [
+              { fieldLabel: 'Kết quả tra cứu', before: 'Chờ nhập mã', after: `Không khớp (${maskedPin}, ${cleanPin.length} ký tự)` },
+              { fieldLabel: 'Địa chỉ IP', before: '-', after: clientMeta.clientIp },
+              ...(clientMeta.locationHint ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: clientMeta.locationHint }] : []),
+              { fieldLabel: 'Thiết bị & Mạng', before: '-', after: `${deviceDesc} · ${networkDesc}` },
+              { fieldLabel: 'Độ trễ tra cứu', before: '-', after: `${authLatencyMs} ms` },
+            ],
+            metadata: {
+              ...safeEnv,
+              maskedInput: maskedPin,
+              inputLength: cleanPin.length,
+              clientIp: clientMeta.clientIp,
+              ...(clientMeta.locationHint ? { locationHint: clientMeta.locationHint } : {}),
+              authLatencyMs,
+              ...(clientMeta.serverOrigin ? { serverOrigin: clientMeta.serverOrigin } : {}),
+            },
+          },
+          { scriptUrl: cfg.appsScriptUrl, flushWaitMs: 2200 }
+        );
+        failedAuditLogId = recordedFail?.id;
+      }
+
       return res.status(404).json({
         success: false,
         code: 'INVALID_CREDENTIALS',
         message: 'Mật khẩu (pass) không tồn tại hoặc không chính xác. Vui lòng liên hệ chủ sổ.',
         clientMeta,
-        authLatencyMs: Date.now() - startedAt,
+        authLatencyMs,
+        ...(failedAuditLogId ? { auditLogId: failedAuditLogId } : {}),
       });
     }
 
@@ -2764,10 +3205,80 @@ app.post('/api/guest/lookup', async (req, res) => {
         return tx;
       });
 
+    let lookupAuditLogId: string | undefined;
+    if (!isSilent) {
+      let addTotal = 0;
+      let subTotal = 0;
+      let splitCount = 0;
+      for (const tx of debtorTransactions) {
+        if (tx.type === 'ADD') addTotal += Number(tx.amount) || 0;
+        else if (tx.type === 'SUB') subTotal += Number(tx.amount) || 0;
+        if (tx.partyId || tx.category === 'PARTY_SPLIT') splitCount++;
+      }
+      const balance = addTotal - subTotal;
+      const balanceStr = formatServerVnd(balance);
+      const settledStatus = balance <= 0 ? 'Đã tất toán (0đ)' : 'Còn dư nợ';
+      const safePin = (targetDebtor.pin || cleanPin).trim();
+      const sortedDates = debtorTransactions
+        .map((t) => t.date || (t.createdAt ? t.createdAt.slice(0, 10) : ''))
+        .filter(Boolean)
+        .sort()
+        .reverse();
+      const latestTxDate = sortedDates[0] || undefined;
+      const deviceDesc = typeof safeEnv.device === 'string' && safeEnv.device ? safeEnv.device : 'Web';
+      const appModeDesc = typeof safeEnv.appMode === 'string' && safeEnv.appMode ? ` (${safeEnv.appMode})` : '';
+
+      const recordedLookup = await recordServerAuditLog(
+        {
+          id: typeof auditLogId === 'string' ? auditLogId : undefined,
+          action: 'GUEST_LOOKUP',
+          actor: `Khách: ${targetDebtor.name}`,
+          title: `Khách tra cứu sổ nợ: ${targetDebtor.name}`,
+          description: `Khách "${targetDebtor.name}" đã tra cứu bảng đối soát (PIN: ${safePin}, Nguồn: Cloud Server). IP: ${clientMeta.clientIp}${clientMeta.locationHint ? ` (${clientMeta.locationHint})` : ''} · Thiết bị: ${deviceDesc}. Dư nợ hiện tại: ${balanceStr} qua ${debtorTransactions.length} giao dịch (Tổng vay ${formatServerVnd(addTotal)}, đã trả ${formatServerVnd(subTotal)}).`,
+          debtorId: targetDebtor.id,
+          debtorName: targetDebtor.name,
+          amount: balance,
+          beforeState: 'Trạng thái khách: Chưa đăng nhập tra cứu',
+          afterState: `Đã xác thực mã PIN: ${safePin} (Cloud Server) · IP ${clientMeta.clientIp}${clientMeta.locationHint ? ` (${clientMeta.locationHint})` : ''} · Đối soát số dư ${balanceStr} (${debtorTransactions.length} giao dịch)`,
+          changes: [
+            { fieldLabel: 'Mã PIN tra cứu', before: 'Chưa nhập', after: `Khớp PIN (${safePin})` },
+            { fieldLabel: 'Nguồn dữ liệu', before: '-', after: 'Cloud Server' },
+            { fieldLabel: 'Địa chỉ IP', before: '-', after: clientMeta.clientIp },
+            ...(clientMeta.locationHint ? [{ fieldLabel: 'Vị trí / Khu vực', before: '-', after: clientMeta.locationHint }] : []),
+            { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${deviceDesc}${appModeDesc}` },
+            ...(typeof safeEnv.networkInfo === 'string' && safeEnv.networkInfo ? [{ fieldLabel: 'Kết nối mạng', before: '-', after: safeEnv.networkInfo }] : []),
+            { fieldLabel: 'Độ trễ tra cứu', before: '-', after: `${authLatencyMs} ms` },
+            { fieldLabel: 'Dư nợ đối soát', before: 'Ẩn', after: `${balanceStr} (${debtorTransactions.length} GD · Gồm ${splitCount} bill nhóm)` },
+            { fieldLabel: 'Tổng nợ / Đã trả', before: '-', after: `Nợ ${formatServerVnd(addTotal)} · Đã trả ${formatServerVnd(subTotal)} · ${settledStatus}` },
+          ],
+          metadata: {
+            ...safeEnv,
+            pin: safePin,
+            source: 'Cloud Server',
+            balance,
+            totalAdd: addTotal,
+            totalSub: subTotal,
+            txCount: debtorTransactions.length,
+            splitCount,
+            settledStatus,
+            ...(latestTxDate ? { latestTxDate } : {}),
+            clientIp: clientMeta.clientIp,
+            ...(clientMeta.locationHint ? { locationHint: clientMeta.locationHint } : {}),
+            authLatencyMs,
+            ...(clientMeta.serverOrigin ? { serverOrigin: clientMeta.serverOrigin } : {}),
+            lookupTime: new Date().toISOString(),
+          },
+        },
+        { scriptUrl: cfg.appsScriptUrl, flushWaitMs: 2500 }
+      );
+      lookupAuditLogId = recordedLookup?.id;
+    }
+
     return res.json({
       success: true,
       clientMeta,
-      authLatencyMs: Date.now() - startedAt,
+      authLatencyMs,
+      ...(lookupAuditLogId ? { auditLogId: lookupAuditLogId } : {}),
       debtor: {
         id: targetDebtor.id,
         name: targetDebtor.name,
@@ -2806,14 +3317,17 @@ app.post('/api/guest/lookup', async (req, res) => {
 });
 
 app.post('/api/guest/report-payment', async (req, res) => {
+  const clientMeta = extractRequestClientInfo(req);
   try {
     const reqUrl = resolveRequestScriptUrl(req);
-    const { pin, amount, note, billImage } = req.body || {};
+    const { pin, amount, note, billImage, auditLogId, clientEnv } = req.body || {};
+    const safeEnv = clientEnv && typeof clientEnv === 'object' ? clientEnv : {};
     if (!pin || !amount) {
       return res.status(400).json({ success: false, message: 'Thiếu thông tin thanh toán' });
     }
 
     const trimmedPin = String(pin).trim();
+    const numericAmount = Number(amount);
     const processedBillImage = billImage
       ? await processAndOffloadBillImage(billImage, undefined, reqUrl)
       : undefined;
@@ -2822,9 +3336,9 @@ app.post('/api/guest/report-payment', async (req, res) => {
       id: `tx-report-${Date.now()}`,
       debtorId: '',
       type: 'SUB',
-      amount: Number(amount),
+      amount: numericAmount,
       date: new Date().toISOString().split('T')[0],
-      note: note ? note.trim() : 'Chuyển khoản thanh toán',
+      note: note ? String(note).trim() : 'Chuyển khoản thanh toán',
       category: 'PAYMENT_SETTLED',
       ...(processedBillImage ? { billImage: processedBillImage } : {}),
       createdAt: new Date().toISOString(),
@@ -2841,10 +3355,59 @@ app.post('/api/guest/report-payment', async (req, res) => {
       }
       return resData;
     });
+
+    const targetDebtorId = result.transaction?.debtorId || undefined;
+    broadcastSyncEvent('transactions', targetDebtorId);
+    const matchedDebtor = inMemoryDb?.debtors?.find(
+      (d) => (targetDebtorId && d.id === targetDebtorId) || d.pin.trim().toLowerCase() === trimmedPin.toLowerCase()
+    );
+    const debtorName = matchedDebtor?.name || 'Khách';
+    const postTxs = (result.transactions || []).filter((t) => !targetDebtorId || t.debtorId === targetDebtorId);
+    let postBalance = 0;
+    for (const t of postTxs) {
+      postBalance += t.type === 'ADD' ? Number(t.amount) || 0 : -(Number(t.amount) || 0);
+    }
+    const prevBalance = postBalance + numericAmount;
+    const noteText = note ? String(note).trim() : '';
+
+    const recordedReport = await recordServerAuditLog(
+      {
+        id: typeof auditLogId === 'string' ? auditLogId : undefined,
+        action: 'GUEST_REPORT',
+        actor: `Khách: ${debtorName}`,
+        title: `Khách báo chuyển khoản: ${debtorName}`,
+        description: `Khách "${debtorName}" vừa báo đã chuyển khoản ${formatServerVnd(numericAmount)} (PIN: ${trimmedPin})${noteText ? ` · Nội dung: "${noteText}"` : ''}${processedBillImage ? ' · Có đính kèm ảnh biên lai' : ''}. Dư nợ: ${formatServerVnd(prevBalance)} → ${formatServerVnd(postBalance)}.`,
+        debtorId: targetDebtorId || matchedDebtor?.id,
+        debtorName,
+        amount: numericAmount,
+        beforeState: `Dư nợ trước báo CK: ${formatServerVnd(prevBalance)}`,
+        afterState: `Đã báo CK ${formatServerVnd(numericAmount)} · Dư nợ còn lại: ${formatServerVnd(postBalance)}`,
+        changes: [
+          { fieldLabel: 'Số tiền báo CK', before: '0 VNĐ', after: formatServerVnd(numericAmount) },
+          { fieldLabel: 'Dư nợ dự kiến', before: formatServerVnd(prevBalance), after: formatServerVnd(postBalance) },
+          { fieldLabel: 'Ghi chú giao dịch', before: '(Trống)', after: noteText || 'Chuyển khoản thanh toán' },
+          { fieldLabel: 'Ảnh biên lai', before: 'Chưa có', after: processedBillImage ? 'Có đính kèm ảnh biên lai CK' : 'Không có ảnh' },
+        ],
+        metadata: {
+          ...safeEnv,
+          pin: trimmedPin,
+          amount: numericAmount,
+          note: noteText,
+          prevBalance,
+          projectedBalance: postBalance,
+          hasBillImage: Boolean(processedBillImage),
+          clientIp: clientMeta.clientIp,
+          ...(clientMeta.locationHint ? { locationHint: clientMeta.locationHint } : {}),
+        },
+      },
+      { scriptUrl: resolveLogScriptUrl(reqUrl), flushWaitMs: 2500 }
+    );
+
     return res.json({
       success: true,
       transaction: result.transaction,
       transactions: result.transactions,
+      ...(recordedReport?.id ? { auditLogId: recordedReport.id } : {}),
     });
   } catch (err: any) {
     recordSheetsError(err);

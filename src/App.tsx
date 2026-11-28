@@ -39,6 +39,7 @@ import {
   recordAuditLog,
   getAuditEnvironmentContext,
 } from './utils/storage';
+import { subscribeRealtimeSync, checkServerSyncRevision } from './utils/realtimeSync';
 import { triggerSettledCelebration } from './utils/confetti';
 import { Header } from './components/Header';
 import { OwnerDashboard } from './components/OwnerDashboard';
@@ -87,7 +88,7 @@ export default function App() {
   useEffect(() => {
     const handleLogRecorded = (e: any) => {
       if (e?.detail) {
-        setAuditLogs((prev) => [e.detail, ...prev]);
+        setAuditLogs((prev) => [e.detail, ...prev.filter((item) => item.id !== e.detail.id)]);
       }
     };
     const handleLogsCleared = () => {
@@ -114,6 +115,9 @@ export default function App() {
     }
     return 'GUEST';
   });
+  const currentViewRef = useRef<'OWNER' | 'GUEST' | 'SETTINGS' | 'LOGS'>(currentView);
+  currentViewRef.current = currentView;
+  const syncRemoteAuditLogsRef = useRef<((includeCleared?: boolean) => Promise<any>) | null>(null);
 
   // Luôn bắt đầu với false khi tải hoặc tải lại trang để bắt buộc nhập lại mật khẩu
   const [isOwnerAuthenticated, setIsOwnerAuthenticated] = useState<boolean>(false);
@@ -361,11 +365,54 @@ export default function App() {
     }
   }, [settings?.appTitle]);
 
+  // Đồng bộ tức thì đa thiết bị (SSE + BroadcastChannel + kiểm tra revision) cho cả phiên công khai & Chủ Nợ
+  useEffect(() => {
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const unsubscribe = subscribeRealtimeSync((event) => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+        if (!getStoredOwnerToken()) {
+          if (event.scope === 'all' || event.scope === 'settings') {
+            refreshDataFromServer(true);
+          }
+          return;
+        }
+
+        if (hasInFlightMutation() || Date.now() - getLastClientMutationAt() < 900) {
+          return;
+        }
+
+        if (event.scope === 'logs') {
+          if (currentViewRef.current === 'LOGS') {
+            syncRemoteAuditLogsRef.current?.(false);
+          }
+          return;
+        }
+
+        if (!isAnyModalOpenRef.current || event.scope === 'settings') {
+          refreshDataFromServer(true);
+          if (currentViewRef.current === 'LOGS') {
+            syncRemoteAuditLogsRef.current?.(false);
+          }
+        }
+      }, 120);
+    });
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsubscribe();
+    };
+  }, [refreshDataFromServer]);
+
   // Đồng bộ nền định kỳ & khi chuyển lại tab/thiết bị cho Chủ Nợ đang đăng nhập
   useEffect(() => {
     if (!isOwnerAuthenticated) return;
 
     let focusDeferTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollCycle = 0;
 
     const triggerImmediateSync = () => {
       if (focusDeferTimer) clearTimeout(focusDeferTimer);
@@ -377,9 +424,12 @@ export default function App() {
           !hasInFlightMutation()
         ) {
           const now = Date.now();
-          if (now - lastFocusRefreshRef.current < 3000) return;
+          if (now - lastFocusRefreshRef.current < 800) return;
           lastFocusRefreshRef.current = now;
           refreshDataFromServer(true);
+          if (currentViewRef.current === 'LOGS') {
+            syncRemoteAuditLogsRef.current?.(false);
+          }
         }
       }, 60);
     };
@@ -390,15 +440,23 @@ export default function App() {
       }
     };
 
-    const interval = setInterval(() => {
+    const interval = setInterval(async () => {
       if (
-        document.visibilityState === 'visible' &&
-        !isAnyModalOpenRef.current &&
-        !hasInFlightMutation()
+        document.visibilityState !== 'visible' ||
+        isAnyModalOpenRef.current ||
+        hasInFlightMutation()
       ) {
-        refreshDataFromServer(false);
+        return;
       }
-    }, 18000);
+      pollCycle++;
+      const revCheck = await checkServerSyncRevision(pollCycle % 2 === 0);
+      if (revCheck.changed || pollCycle % 5 === 0) {
+        refreshDataFromServer(revCheck.changed);
+        if (currentViewRef.current === 'LOGS') {
+          syncRemoteAuditLogsRef.current?.(false);
+        }
+      }
+    }, 6000);
 
     window.addEventListener('focus', triggerImmediateSync);
     window.addEventListener('online', triggerImmediateSync);
@@ -669,6 +727,7 @@ export default function App() {
       return null;
     }
   }, []);
+  syncRemoteAuditLogsRef.current = syncRemoteAuditLogs;
 
   const handleOwnerLoginSuccess = () => {
     setOwnerDataStatus('LOADING');
@@ -1037,15 +1096,24 @@ export default function App() {
             onGuestLogout={() => {
               if (guestInitialDebtor) {
                 try {
+                  const env = getAuditEnvironmentContext();
                   recordAuditLog({
                     action: 'LOGOUT',
                     actor: `Khách: ${guestInitialDebtor.name}`,
                     title: `Khách thoát trang tra cứu: ${guestInitialDebtor.name}`,
-                    description: `Khách "${guestInitialDebtor.name}" đã thoát khỏi trang đối soát công nợ.`,
+                    description: `Khách "${guestInitialDebtor.name}" (PIN: ${guestInitialDebtor.pin}) đã thoát khỏi trang đối soát công nợ trên ${env.device || 'Web'}.`,
                     debtorId: guestInitialDebtor.id,
                     debtorName: guestInitialDebtor.name,
                     beforeState: 'Đang xem đối soát nợ',
                     afterState: 'Đã quay về màn hình đăng nhập',
+                    changes: [
+                      { fieldLabel: 'Mã PIN phiên', before: guestInitialDebtor.pin, after: 'Đã thoát' },
+                      { fieldLabel: 'Thiết bị', before: '-', after: env.device || 'Web' },
+                    ],
+                    metadata: {
+                      pin: guestInitialDebtor.pin,
+                      ...env,
+                    },
                   });
                 } catch {
                   // ignore
