@@ -8,7 +8,7 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   UserPlus,
@@ -76,6 +76,7 @@ interface OwnerDashboardProps {
   transactions: Transaction[];
   parties: PartySplit[];
   settings: AppSettings;
+  recentlySyncedIds?: Set<string>;
   onOpenAddDebtor: () => void;
   onOpenAddTx: (defaultDebtorId?: string) => void;
   onOpenSplitParty: () => void;
@@ -90,11 +91,41 @@ interface OwnerDashboardProps {
   onDeleteParty?: (partyId: string) => void;
 }
 
+type ViewportTier = 'mobile' | 'tablet' | 'desktop';
+
+function useViewportTier(): ViewportTier {
+  const getTier = (): ViewportTier => {
+    if (typeof window === 'undefined') return 'desktop';
+    if (window.matchMedia('(min-width: 1024px)').matches) return 'desktop';
+    if (window.matchMedia('(min-width: 640px)').matches) return 'tablet';
+    return 'mobile';
+  };
+
+  const [tier, setTier] = useState<ViewportTier>(getTier);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mqDesktop = window.matchMedia('(min-width: 1024px)');
+    const mqTablet = window.matchMedia('(min-width: 640px)');
+    const handleChange = () => setTier(getTier());
+
+    mqDesktop.addEventListener('change', handleChange);
+    mqTablet.addEventListener('change', handleChange);
+    return () => {
+      mqDesktop.removeEventListener('change', handleChange);
+      mqTablet.removeEventListener('change', handleChange);
+    };
+  }, []);
+
+  return tier;
+}
+
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   debtors,
   transactions,
   parties,
   settings,
+  recentlySyncedIds,
   onOpenAddDebtor,
   onOpenAddTx,
   onOpenSplitParty,
@@ -107,6 +138,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   onEditParty,
   onDeleteParty,
 }) => {
+  const viewportTier = useViewportTier();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState<'DEBTORS' | 'TRANSACTIONS' | 'PARTIES'>('DEBTORS');
   const [viewMode, setViewMode] = useState<'GRID' | 'LIST' | 'TABLE'>('GRID');
@@ -115,6 +147,40 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [copiedPinId, setCopiedPinId] = useState<string | null>(null);
   // Set of debtor IDs whose PIN is explicitly revealed (Đề xuất 2: Ẩn PIN mặc định)
   const [revealedPinIds, setRevealedPinIds] = useState<Set<string>>(() => new Set());
+
+  // Enforce viewport-strict view modes:
+  // - Mobile (<640px): ALWAYS Thẻ (GRID)
+  // - Tablet (640px..1023px): GRID or LIST only (never TABLE)
+  // - Desktop (>=1024px): GRID, LIST, or TABLE
+  const effectiveViewMode: 'GRID' | 'LIST' | 'TABLE' =
+    viewportTier === 'mobile'
+      ? 'GRID'
+      : viewportTier === 'tablet' && viewMode === 'TABLE'
+      ? 'GRID'
+      : viewMode;
+
+  // Sticky Glass Toolbar sentinel observer against #main-scroll-container
+  const toolbarSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [isToolbarSticky, setIsToolbarSticky] = useState(false);
+
+  useEffect(() => {
+    const sentinel = toolbarSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+
+    const scrollRoot = document.getElementById('main-scroll-container');
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsToolbarSticky(!entry.isIntersecting);
+      },
+      {
+        root: scrollRoot,
+        threshold: 0,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [activeTab]);
 
   const toggleRevealPin = (e: React.MouseEvent, debtorId: string) => {
     e.stopPropagation();
@@ -598,16 +664,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 </span>
               </div>
               <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex p-0.5 ring-1 ring-slate-200/80">
-                <div
-                  style={{ width: `${receivableRatio}%` }}
-                  className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-l-full transition-all duration-500"
+                <motion.div
+                  initial={false}
+                  animate={{ width: `${receivableRatio}%` }}
+                  transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                  className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-l-full"
                   title={`Phải thu: ${receivableRatio}%`}
-                ></div>
-                <div
-                  style={{ width: `${payableRatio}%` }}
-                  className="h-full bg-gradient-to-r from-rose-500 to-orange-500 rounded-r-full transition-all duration-500"
+                />
+                <motion.div
+                  initial={false}
+                  animate={{ width: `${payableRatio}%` }}
+                  transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                  className="h-full bg-gradient-to-r from-rose-500 to-orange-500 rounded-r-full"
                   title={`Phải trả: ${payableRatio}%`}
-                ></div>
+                />
               </div>
             </div>
           </div>
@@ -750,7 +820,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           onClick={() => onOpenAddTx()}
           className="group relative overflow-hidden flex items-center justify-between p-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl shadow-sm hover:shadow-md transition-all text-left cursor-pointer border border-emerald-500/40"
         >
-          <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent -skew-x-12 group-hover:translate-x-[350%] transition-transform duration-700" />
+          <div className="relative flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0 ring-1 ring-white/25 group-hover:scale-110 transition-transform">
               <PlusCircle className="w-5 h-5 text-white" />
             </div>
@@ -763,7 +834,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
+          <ChevronRight className="relative w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
         </motion.button>
 
         <motion.button
@@ -774,7 +845,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           onClick={onOpenAddDebtor}
           className="group relative overflow-hidden flex items-center justify-between p-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-2xl shadow-sm hover:shadow-md transition-all text-left cursor-pointer border border-blue-500/40"
         >
-          <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent -skew-x-12 group-hover:translate-x-[350%] transition-transform duration-700" />
+          <div className="relative flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0 ring-1 ring-white/25 group-hover:scale-110 transition-transform">
               <UserPlus className="w-5 h-5 text-white" />
             </div>
@@ -787,7 +859,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-blue-200 group-hover:translate-x-1 transition-transform" />
+          <ChevronRight className="relative w-4 h-4 text-blue-200 group-hover:translate-x-1 transition-transform" />
         </motion.button>
 
         <motion.button
@@ -798,7 +870,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           onClick={onOpenSplitParty}
           className="group relative overflow-hidden flex items-center justify-between p-3.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white rounded-2xl shadow-sm hover:shadow-md transition-all text-left cursor-pointer border border-amber-500/40"
         >
-          <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent -skew-x-12 group-hover:translate-x-[350%] transition-transform duration-700" />
+          <div className="relative flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0 ring-1 ring-white/25 group-hover:scale-110 transition-transform">
               <PartyPopper className="w-5 h-5 text-white" />
             </div>
@@ -811,173 +884,97 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-amber-200 group-hover:translate-x-1 transition-transform" />
+          <ChevronRight className="relative w-4 h-4 text-amber-200 group-hover:translate-x-1 transition-transform" />
         </motion.button>
       </div>
 
-      {/* BỐ CỤC MỚI LẠ 2: THANH ĐIỀU KHIỂN ĐA CHIỀU (SMART MULTI-MODE TOOLBAR) */}
-      <div className="flex flex-col gap-3 border-b border-slate-200/80 pb-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Tabs Chính: Trên mobile chia đều 3 cột vừa vặn, trên desktop flex tự nhiên */}
-          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab('DEBTORS');
-              }}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'DEBTORS'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Người Nợ</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'DEBTORS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-                {debtors.length}
-              </span>
-            </button>
+      {/* BỐ CỤC MỚI LẠ 2: THANH CHUYỂN TAB CHÍNH + THANH TÌM KIẾM & BỘ LỌC BÁM DÍNH (STICKY GLASS TOOLBAR) */}
+      <div className="flex items-center justify-between gap-3">
+        {/* Tabs Chính: Sliding spring pill (layoutId) */}
+        <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setActiveTab('DEBTORS');
+            }}
+            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'DEBTORS'
+                ? 'text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            {activeTab === 'DEBTORS' && (
+              <motion.span
+                layoutId="owner-main-tab-pill"
+                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+              />
+            )}
+            <Users className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">Người Nợ</span>
+            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'DEBTORS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+              {debtors.length}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab('TRANSACTIONS');
-              }}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'TRANSACTIONS'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span>Giao Dịch</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'TRANSACTIONS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-                {transactions.length}
-              </span>
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setActiveTab('TRANSACTIONS');
+            }}
+            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'TRANSACTIONS'
+                ? 'text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            {activeTab === 'TRANSACTIONS' && (
+              <motion.span
+                layoutId="owner-main-tab-pill"
+                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+              />
+            )}
+            <Calendar className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">Giao Dịch</span>
+            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'TRANSACTIONS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+              {transactions.length}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab('PARTIES');
-              }}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'PARTIES'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              <PartyPopper className="w-3.5 h-3.5 shrink-0" />
-              <span>Cuộc Vui</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'PARTIES' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-                {parties.length}
-              </span>
-            </button>
-          </div>
-
-          {/* Công cụ tìm kiếm & Chuyển đổi Bố cục (Chỉ hiển thị ở tab Danh bạ) */}
-          {activeTab === 'DEBTORS' && (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
-              <div className="flex items-center gap-2">
-                {/* Chuyển đổi Bố Cục Thẻ Bento vs Danh Sách Apple vs Bảng Kế Toán Pro */}
-                <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/80 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setViewMode('GRID');
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      viewMode === 'GRID'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    title="Xem dạng Thẻ Bento"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Thẻ</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setViewMode('LIST');
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      viewMode === 'LIST'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    title="Xem dạng Danh sách Apple"
-                  >
-                    <List className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Danh sách</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setViewMode('TABLE');
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      viewMode === 'TABLE'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    title="Xem dạng Bảng"
-                  >
-                    <TableIcon className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Bảng</span>
-                  </button>
-                </div>
-
-                {/* Sắp Xếp */}
-                <div className="relative flex-1 sm:flex-initial">
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                    className="w-full sm:w-auto appearance-none bg-white border border-slate-300 text-slate-700 text-xs font-semibold py-1.5 pl-2.5 pr-7 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
-                  >
-                    <option value="BALANCE_DESC">Dư nợ cao nhất</option>
-                    <option value="BALANCE_ASC">Dư nợ thấp nhất</option>
-                    <option value="NAME">Tên A-Z</option>
-                    <option value="RECENT">Giao dịch gần nhất</option>
-                  </select>
-                  <ArrowUpDown className="w-3 h-3 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
-                </div>
-              </div>
-
-              {/* Thanh Tìm Kiếm: Rộng rãi trên Mobile, cố định gọn gàng trên Desktop */}
-              <div className="relative w-full sm:w-56">
-                <input
-                  type="text"
-                  placeholder="Tìm tên..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 placeholder-slate-400 shadow-2xs transition-all"
-                />
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
-                {searchTerm && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchTerm('')}
-                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setActiveTab('PARTIES');
+            }}
+            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'PARTIES'
+                ? 'text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            {activeTab === 'PARTIES' && (
+              <motion.span
+                layoutId="owner-main-tab-pill"
+                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+              />
+            )}
+            <PartyPopper className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">Cuộc Vui</span>
+            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'PARTIES' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+              {parties.length}
+            </span>
+          </button>
         </div>
       </div>
 
       {/* --- TAB CONTENT WITH ANIMATE PRESENCE --- */}
       <AnimatePresence mode="wait">
-        {/* --- TAB 1: DANH BẠ CON NỢ VỚI 2 CHẾ ĐỘ HIỂN THỊ (BENTO CARDS & PRO DATA TABLE) --- */}
+        {/* --- TAB 1: DANH BẠ CON NỢ (STICKY GLASS TOOLBAR + THẺ / DANH SÁCH / BẢNG) --- */}
         {activeTab === 'DEBTORS' && (
           <motion.div
             key="tab-debtors"
@@ -987,72 +984,227 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="space-y-4"
           >
-            {/* Filter Pills for Quick Status Selection */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
-            <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 pl-1 shrink-0">
-              <Filter className="w-3 h-3" />
-              Lọc:
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setDebtorStatusFilter('ALL');
-              }}
-              className={`px-3 py-1 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-                debtorStatusFilter === 'ALL'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            {/* Sentinel 1px để nhận diện trạng thái dính (Sticky Glass) */}
+            <div ref={toolbarSentinelRef} className="h-px w-full pointer-events-none -mb-3" aria-hidden="true" />
+
+            {/* Sticky Glass Search + Sort + ViewMode + Status Filter Toolbar */}
+            <div
+              className={`sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2.5 space-y-2.5 transition-all duration-200 ${
+                isToolbarSticky
+                  ? 'bg-slate-100/88 backdrop-blur-xl shadow-sm border-b border-slate-200/80'
+                  : 'bg-transparent border-b border-slate-200/70'
               }`}
             >
-              Tất cả ({debtors.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setDebtorStatusFilter('RECEIVABLE');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-                debtorStatusFilter === 'RECEIVABLE'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
-                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-              Nợ tôi ({receivableDebtors.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setDebtorStatusFilter('PAYABLE');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-                debtorStatusFilter === 'PAYABLE'
-                  ? 'bg-rose-600 text-white shadow-2xs'
-                  : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-              Tôi nợ họ ({payableDebtors.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setDebtorStatusFilter('SETTLED');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-                debtorStatusFilter === 'SETTLED'
-                  ? 'bg-slate-700 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-              Đã hết nợ ({settledDebtors.length})
-            </button>
-          </div>
+              {/* Row 1: Search, Sort & Viewport-Strict ViewMode Switcher */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                {/* Thanh Tìm Kiếm */}
+                <div className="relative flex-1 sm:max-w-xs">
+                  <input
+                    type="text"
+                    placeholder="Tìm tên người nợ..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full pl-8 pr-7 py-1.5 text-xs bg-white/95 border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 placeholder-slate-400 shadow-2xs transition-all"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Sắp xếp & Chuyển đổi bố cục (Ẩn trên Mobile vì mobile chỉ dùng Thẻ; Ẩn Bảng trên Tablet) */}
+                <div className="flex items-center gap-2">
+                  {/* ViewMode Switcher: hidden on mobile (<640px), TABLE hidden on tablet (<1024px) */}
+                  <div className="hidden sm:flex items-center p-1 bg-slate-200/70 rounded-xl border border-slate-200/80 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setViewMode('GRID');
+                      }}
+                      className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveViewMode === 'GRID'
+                          ? 'text-slate-900'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      title="Xem dạng Thẻ Bento"
+                    >
+                      {effectiveViewMode === 'GRID' && (
+                        <motion.span
+                          layoutId="owner-viewmode-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                        />
+                      )}
+                      <LayoutGrid className="relative z-10 w-3.5 h-3.5" />
+                      <span className="relative z-10">Thẻ</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setViewMode('LIST');
+                      }}
+                      className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveViewMode === 'LIST'
+                          ? 'text-slate-900'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      title="Xem dạng Danh sách"
+                    >
+                      {effectiveViewMode === 'LIST' && (
+                        <motion.span
+                          layoutId="owner-viewmode-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                        />
+                      )}
+                      <List className="relative z-10 w-3.5 h-3.5" />
+                      <span className="relative z-10">Danh sách</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setViewMode('TABLE');
+                      }}
+                      className={`relative hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveViewMode === 'TABLE'
+                          ? 'text-slate-900'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      title="Xem dạng Bảng (Desktop)"
+                    >
+                      {effectiveViewMode === 'TABLE' && (
+                        <motion.span
+                          layoutId="owner-viewmode-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                        />
+                      )}
+                      <TableIcon className="relative z-10 w-3.5 h-3.5" />
+                      <span className="relative z-10">Bảng</span>
+                    </button>
+                  </div>
+
+                  {/* Sắp Xếp */}
+                  <div className="relative flex-1 sm:flex-initial">
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as any)}
+                      className="w-full sm:w-auto appearance-none bg-white/95 border border-slate-300/90 text-slate-700 text-xs font-semibold py-1.5 pl-2.5 pr-7 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
+                    >
+                      <option value="BALANCE_DESC">Dư nợ cao nhất</option>
+                      <option value="BALANCE_ASC">Dư nợ thấp nhất</option>
+                      <option value="NAME">Tên A-Z</option>
+                      <option value="RECENT">Giao dịch gần nhất</option>
+                    </select>
+                    <ArrowUpDown className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Filter Pills for Quick Status Selection */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none text-xs">
+                <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 pl-0.5 shrink-0">
+                  <Filter className="w-3 h-3" />
+                  Lọc:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDebtorStatusFilter('ALL');
+                  }}
+                  className={`relative px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    debtorStatusFilter === 'ALL'
+                      ? 'text-white'
+                      : 'bg-white/90 text-slate-600 hover:bg-slate-200/80 border border-slate-200/70'
+                  }`}
+                >
+                  {debtorStatusFilter === 'ALL' && (
+                    <motion.span
+                      layoutId="owner-status-filter-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
+                    />
+                  )}
+                  <span className="relative z-10">Tất cả ({debtors.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDebtorStatusFilter('RECEIVABLE');
+                  }}
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    debtorStatusFilter === 'RECEIVABLE'
+                      ? 'text-white'
+                      : 'bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
+                  }`}
+                >
+                  {debtorStatusFilter === 'RECEIVABLE' && (
+                    <motion.span
+                      layoutId="owner-status-filter-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
+                    />
+                  )}
+                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+                  <span className="relative z-10">Nợ tôi ({receivableDebtors.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDebtorStatusFilter('PAYABLE');
+                  }}
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    debtorStatusFilter === 'PAYABLE'
+                      ? 'text-white'
+                      : 'bg-rose-50/90 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
+                  }`}
+                >
+                  {debtorStatusFilter === 'PAYABLE' && (
+                    <motion.span
+                      layoutId="owner-status-filter-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-rose-600 rounded-xl shadow-2xs"
+                    />
+                  )}
+                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+                  <span className="relative z-10">Tôi nợ họ ({payableDebtors.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDebtorStatusFilter('SETTLED');
+                  }}
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    debtorStatusFilter === 'SETTLED'
+                      ? 'text-white'
+                      : 'bg-white/90 text-slate-700 hover:bg-slate-200/80 border border-slate-200/70'
+                  }`}
+                >
+                  {debtorStatusFilter === 'SETTLED' && (
+                    <motion.span
+                      layoutId="owner-status-filter-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-slate-700 rounded-xl shadow-2xs"
+                    />
+                  )}
+                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+                  <span className="relative z-10">Đã hết nợ ({settledDebtors.length})</span>
+                </button>
+              </div>
+            </div>
 
           {sortedDebtors.length === 0 ? (
             debtors.length === 0 ? (
@@ -1096,10 +1248,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 </button>
               </div>
             )
-          ) : viewMode === 'GRID' ? (
-            /* BỐ CỤC CHẾ ĐỘ 1: THẺ BENTO 3D (GRID CARDS VIEW) */
+          ) : effectiveViewMode === 'GRID' ? (
+            /* BỐ CỤC CHẾ ĐỘ 1: THẺ BENTO (MẶC ĐỊNH & DUY NHẤT TRÊN MOBILE) */
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {displayedDebtors.map((debtor) => {
+              {displayedDebtors.map((debtor, idx) => {
                 const stat = debtorStatsMap.get(debtor.id) || {
                   balance: 0,
                   totalDebt: 0,
@@ -1111,12 +1263,23 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 const totalDebt = stat.totalDebt;
                 const totalPaid = stat.totalPaid;
                 const paidRate = stat.paidRate;
+                const isSynced = Boolean(recentlySyncedIds?.has(debtor.id));
 
                 return (
-                  <div
+                  <motion.div
                     key={debtor.id}
-                    className={`rounded-3xl border p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3.5 relative overflow-hidden group ${
-                      balance > 0
+                    layout="position"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.22,
+                      delay: Math.min(idx, 8) * 0.025,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    className={`rounded-3xl border p-4 sm:p-5 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between gap-3.5 relative overflow-hidden group ${
+                      isSynced
+                        ? 'animate-sync-highlight border-emerald-400 bg-white'
+                        : balance > 0
                         ? 'bg-white border-emerald-200/90 hover:border-emerald-300'
                         : balance < 0
                         ? 'bg-white border-rose-200/90 hover:border-rose-300'
@@ -1144,15 +1307,29 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                               onClick={() => onSelectDebtor(debtor)}
                               className="font-extrabold text-sm sm:text-base text-slate-900 hover:text-emerald-600 cursor-pointer flex items-center gap-1.5 truncate transition-colors"
                             >
-                              <span>{debtor.name}</span>
+                              <span className="truncate">{debtor.name}</span>
+                              {isSynced && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-extrabold uppercase tracking-wide shrink-0">
+                                  Vừa cập nhật
+                                </span>
+                              )}
                             </h3>
                             <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-1">
                               {/* PIN badge with hide/reveal toggle (Đề xuất 2: Ẩn PIN mặc định) */}
                               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-50/90 text-amber-900 rounded-xl font-mono text-[11px] font-bold border border-amber-200/80">
                                 <KeyRound className="w-3 h-3 text-amber-600 shrink-0" />
-                                <span className="tracking-wider">
-                                  {revealedPinIds.has(debtor.id) ? debtor.pin : '••••'}
-                                </span>
+                                <AnimatePresence mode="wait" initial={false}>
+                                  <motion.span
+                                    key={revealedPinIds.has(debtor.id) ? 'pin-on' : 'pin-off'}
+                                    initial={{ opacity: 0, filter: 'blur(4px)' }}
+                                    animate={{ opacity: 1, filter: 'blur(0px)' }}
+                                    exit={{ opacity: 0, filter: 'blur(4px)' }}
+                                    transition={{ duration: 0.15 }}
+                                    className="tracking-wider inline-block"
+                                  >
+                                    {revealedPinIds.has(debtor.id) ? debtor.pin : '••••'}
+                                  </motion.span>
+                                </AnimatePresence>
                                 <button
                                   type="button"
                                   onClick={(e) => toggleRevealPin(e, debtor.id)}
@@ -1171,11 +1348,31 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                                   className="ml-0.5 p-0.5 hover:bg-amber-200/70 rounded-md text-amber-700 hover:text-amber-950 transition-colors cursor-pointer"
                                   title="Sao chép mật khẩu tra cứu"
                                 >
-                                  {copiedPinId === debtor.id ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
+                                  <AnimatePresence mode="wait" initial={false}>
+                                    {copiedPinId === debtor.id ? (
+                                      <motion.span
+                                        key="check"
+                                        initial={{ scale: 0.6, opacity: 0 }}
+                                        animate={{ scale: 1, opacity: 1 }}
+                                        exit={{ scale: 0.6, opacity: 0 }}
+                                        transition={{ duration: 0.14 }}
+                                        className="inline-flex"
+                                      >
+                                        <Check className="w-3 h-3 text-emerald-600" />
+                                      </motion.span>
+                                    ) : (
+                                      <motion.span
+                                        key="copy"
+                                        initial={{ scale: 0.6, opacity: 0 }}
+                                        animate={{ scale: 1, opacity: 1 }}
+                                        exit={{ scale: 0.6, opacity: 0 }}
+                                        transition={{ duration: 0.14 }}
+                                        className="inline-flex"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                      </motion.span>
+                                    )}
+                                  </AnimatePresence>
                                 </button>
                               </div>
                             </div>
@@ -1218,16 +1415,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             <span className="font-bold text-slate-700">{paidRate}%</span>
                           </div>
                           <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                            <div
-                              style={{ width: `${paidRate}%` }}
-                              className={`h-full rounded-full transition-all duration-300 ${
+                            <motion.div
+                              initial={false}
+                              animate={{ width: `${paidRate}%` }}
+                              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                              className={`h-full rounded-full ${
                                 paidRate >= 100
                                   ? 'bg-emerald-500'
                                   : paidRate > 50
                                   ? 'bg-teal-500'
                                   : 'bg-amber-500'
                               }`}
-                            ></div>
+                            />
                           </div>
                         </div>
                       )}
@@ -1287,25 +1486,36 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
-          ) : viewMode === 'LIST' ? (
-            /* BỐ CỤC CHẾ ĐỘ 2: DANH SÁCH APPLE INSET GROUPED (iOS NATIVE LIST) */
+          ) : effectiveViewMode === 'LIST' ? (
+            /* BỐ CỤC CHẾ ĐỘ 2: DANH SÁCH (CHỈ HIỂN THỊ TRÊN TABLET & DESKTOP) */
             <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden divide-y divide-slate-100/90">
-              {displayedDebtors.map((debtor) => {
+              {displayedDebtors.map((debtor, idx) => {
                 const stat = debtorStatsMap.get(debtor.id);
                 const balance = stat ? stat.balance : 0;
+                const isSynced = Boolean(recentlySyncedIds?.has(debtor.id));
 
                 return (
-                  <div
+                  <motion.div
                     key={debtor.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.2,
+                      delay: Math.min(idx, 8) * 0.02,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
                     onClick={() => {
                       triggerHaptic('light');
                       onSelectDebtor(debtor);
                     }}
-                    className="p-3.5 sm:p-4 hover:bg-slate-50/80 active:bg-slate-100/80 transition-colors flex items-center justify-between gap-3 cursor-pointer group"
+                    className={`p-3.5 sm:p-4 hover:bg-slate-50/80 active:bg-slate-100/80 transition-colors flex items-center justify-between gap-3 cursor-pointer group ${
+                      isSynced ? 'animate-sync-highlight bg-emerald-50/40' : ''
+                    }`}
                   >
                     {/* Left: Squircle Avatar & Info */}
                     <div className="flex items-center gap-3 min-w-0">
@@ -1326,6 +1536,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                           <h4 className="font-extrabold text-sm sm:text-base text-slate-900 group-hover:text-emerald-700 transition-colors truncate">
                             {debtor.name}
                           </h4>
+                          {isSynced && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-extrabold uppercase tracking-wide shrink-0">
+                              Vừa cập nhật
+                            </span>
+                          )}
                           {debtor.note && (
                             <span className="hidden sm:inline-block text-[11px] text-slate-400 font-medium truncate max-w-[150px]">
                               • {debtor.note}
@@ -1344,9 +1559,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             title={revealedPinIds.has(debtor.id) ? 'Nhấn để ẩn PIN' : 'Nhấn để hiện PIN'}
                           >
                             <KeyRound className="w-2.5 h-2.5 text-amber-600" />
-                            <span className="tracking-wider">
-                              {revealedPinIds.has(debtor.id) ? debtor.pin : '••••'}
-                            </span>
+                            <AnimatePresence mode="wait" initial={false}>
+                              <motion.span
+                                key={revealedPinIds.has(debtor.id) ? 'list-pin-on' : 'list-pin-off'}
+                                initial={{ opacity: 0, filter: 'blur(3px)' }}
+                                animate={{ opacity: 1, filter: 'blur(0px)' }}
+                                exit={{ opacity: 0, filter: 'blur(3px)' }}
+                                transition={{ duration: 0.14 }}
+                                className="tracking-wider inline-block"
+                              >
+                                {revealedPinIds.has(debtor.id) ? debtor.pin : '••••'}
+                              </motion.span>
+                            </AnimatePresence>
                             {revealedPinIds.has(debtor.id) ? (
                               <EyeOff className="w-2.5 h-2.5 text-amber-600 ml-0.5" />
                             ) : (
@@ -1359,14 +1583,34 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                               e.stopPropagation();
                               handleCopyPin(e, debtor);
                             }}
-                            className="p-1 hover:bg-slate-200/60 rounded-md text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                            className="p-1 hover:bg-slate-200/60 rounded-md text-slate-400 hover:text-slate-700 transition-colors cursor-pointer inline-flex items-center"
                             title="Sao chép PIN"
                           >
-                            {copiedPinId === debtor.id ? (
-                              <Check className="w-2.5 h-2.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-2.5 h-2.5" />
-                            )}
+                            <AnimatePresence mode="wait" initial={false}>
+                              {copiedPinId === debtor.id ? (
+                                <motion.span
+                                  key="list-check"
+                                  initial={{ scale: 0.6, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  exit={{ scale: 0.6, opacity: 0 }}
+                                  transition={{ duration: 0.14 }}
+                                  className="inline-flex"
+                                >
+                                  <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                </motion.span>
+                              ) : (
+                                <motion.span
+                                  key="list-copy"
+                                  initial={{ scale: 0.6, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  exit={{ scale: 0.6, opacity: 0 }}
+                                  transition={{ duration: 0.14 }}
+                                  className="inline-flex"
+                                >
+                                  <Copy className="w-2.5 h-2.5" />
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
                           </span>
 
                           <span
@@ -1420,12 +1664,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
                       <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 group-hover:translate-x-0.5 transition-all" />
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
           ) : (
-            /* BỐ CỤC CHẾ ĐỘ 2: BẢNG KẾ TOÁN CHUYÊN NGHIỆP (PRO DATA TABLE VIEW) */
+            /* BỐ CỤC CHẾ ĐỘ 3: BẢNG KẾ TOÁN CHUYÊN NGHIỆP (CHỈ DESKTOP >= 1024PX) */
             <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
               <div className="overflow-x-auto scrollbar-thin">
                 <table className="w-full text-left border-collapse text-xs">
@@ -1452,12 +1696,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       const balance = stat.balance;
                       const totalDebt = stat.totalDebt;
                       const totalPaid = stat.totalPaid;
+                      const isSynced = Boolean(recentlySyncedIds?.has(debtor.id));
 
                       return (
                         <tr
                           key={debtor.id}
                           onClick={() => onSelectDebtor(debtor)}
-                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                          className={`hover:bg-slate-50/80 transition-colors cursor-pointer group ${
+                            isSynced ? 'animate-sync-highlight bg-emerald-50/40' : ''
+                          }`}
                         >
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-3">
@@ -1647,10 +1894,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs space-y-0"
+            className="bg-white rounded-2xl border border-slate-200 overflow-x-clip shadow-2xs space-y-0"
           >
             {/* Tab Header & Quick Action */}
-            <div className="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-50 via-white to-slate-50">
+            <div className="p-3.5 sm:p-4 border-b border-slate-100 rounded-t-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-50 via-white to-slate-50">
               <div>
                 <h3 className="font-bold text-slate-800 text-sm sm:text-base flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-emerald-600" />
@@ -1676,10 +1923,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             </div>
 
-            {/* Filter & Search Toolbar */}
-            <div className="p-3.5 sm:p-4 border-b border-slate-100 bg-slate-50/60 space-y-3">
+            {/* Sticky Glass Filter & Search Toolbar */}
+            <div className="sticky top-0 z-20 p-3 sm:p-4 border-b border-slate-200/80 bg-slate-50/90 backdrop-blur-xl shadow-2xs space-y-2.5">
               {/* Row 1: Search & Debtor Dropdown */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div className="sm:col-span-7 relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1690,7 +1937,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setTxVisibleLimit(30);
                     }}
                     placeholder="Tìm theo người nợ, ghi chú, số tiền, ngày..."
-                    className="w-full pl-9 pr-8 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-900 placeholder:text-slate-400"
+                    className="w-full pl-9 pr-8 py-1.5 sm:py-2 text-xs bg-white/95 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-900 placeholder:text-slate-400"
                   />
                   {txSearchTerm && (
                     <button
@@ -1710,7 +1957,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setTxDebtorFilter(e.target.value);
                       setTxVisibleLimit(30);
                     }}
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-700 font-medium cursor-pointer"
+                    className="w-full px-3 py-1.5 sm:py-2 text-xs bg-white/95 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-700 font-medium cursor-pointer"
                   >
                     <option value="ALL">Tất cả người nợ ({debtors.length})</option>
                     {debtors.map((d) => (
@@ -1723,21 +1970,28 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
 
               {/* Row 2: Type Filter Pills & Date/Sort Selectors */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none">
                   <button
                     type="button"
                     onClick={() => {
                       setTxTypeFilter('ALL');
                       setTxVisibleLimit(30);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       txTypeFilter === 'ALL'
-                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        ? 'text-white'
                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    Tất cả
+                    {txTypeFilter === 'ALL' && (
+                      <motion.span
+                        layoutId="owner-tx-type-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                        className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">Tất cả</span>
                   </button>
                   <button
                     type="button"
@@ -1745,14 +1999,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setTxTypeFilter('ADD');
                       setTxVisibleLimit(30);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
                       txTypeFilter === 'ADD'
-                        ? 'bg-rose-600 text-white shadow-2xs'
+                        ? 'text-white'
                         : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'
                     }`}
                   >
-                    <ArrowUpRight className="w-3 h-3" />
-                    <span>Ghi nợ (+)</span>
+                    {txTypeFilter === 'ADD' && (
+                      <motion.span
+                        layoutId="owner-tx-type-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                        className="absolute inset-0 bg-rose-600 rounded-lg shadow-2xs"
+                      />
+                    )}
+                    <ArrowUpRight className="relative z-10 w-3 h-3" />
+                    <span className="relative z-10">Ghi nợ (+)</span>
                   </button>
                   <button
                     type="button"
@@ -1760,14 +2021,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setTxTypeFilter('SUB');
                       setTxVisibleLimit(30);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
                       txTypeFilter === 'SUB'
-                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        ? 'text-white'
                         : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
                     }`}
                   >
-                    <ArrowDownLeft className="w-3 h-3" />
-                    <span>Đã trả (-)</span>
+                    {txTypeFilter === 'SUB' && (
+                      <motion.span
+                        layoutId="owner-tx-type-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                        className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                      />
+                    )}
+                    <ArrowDownLeft className="relative z-10 w-3 h-3" />
+                    <span className="relative z-10">Đã trả (-)</span>
                   </button>
                   <button
                     type="button"
@@ -1775,21 +2043,28 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setTxTypeFilter('SPLIT');
                       setTxVisibleLimit(30);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
                       txTypeFilter === 'SPLIT'
-                        ? 'bg-amber-600 text-white shadow-2xs'
+                        ? 'text-white'
                         : 'bg-white text-amber-800 border border-amber-200 hover:bg-amber-50'
                     }`}
                   >
-                    <Users className="w-3 h-3" />
-                    <span>Chia cuộc vui</span>
+                    {txTypeFilter === 'SPLIT' && (
+                      <motion.span
+                        layoutId="owner-tx-type-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                        className="absolute inset-0 bg-amber-600 rounded-lg shadow-2xs"
+                      />
+                    )}
+                    <Users className="relative z-10 w-3 h-3" />
+                    <span className="relative z-10">Chia cuộc vui</span>
                   </button>
 
                   {txDebtorFilter === 'ALL' && (
                     <button
                       type="button"
                       onClick={() => setGroupPartySplits(!groupPartySplits)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                         groupPartySplits
                           ? 'bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs font-bold'
                           : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100'
@@ -1831,9 +2106,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   </select>
                 </div>
               </div>
+            </div>
 
-              {/* Statistics Pill Bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/60 text-xs">
+            {/* Statistics Pill Bar (scrolls naturally beneath sticky search/filter toolbar) */}
+            <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/40">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="bg-white p-2 rounded-xl border border-slate-200/80">
                   <div className="text-[11px] text-slate-500">Khớp bộ lọc</div>
                   <div className="font-bold text-slate-900 font-mono mt-0.5">
@@ -2021,18 +2298,29 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               Chưa có cuộc vui nào được chia tiền.
             </div>
           ) : (
-            sortedParties.map((party) => {
+            sortedParties.map((party, idx) => {
               const payer =
                 party.payerType === 'ME'
                   ? settings.ownerName
                   : party.payerType === 'DEBTOR_ASSIGNED'
                   ? `${debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Bạn bè'} (gán nợ cho Tôi)`
                   : debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Người nợ';
+              const isSynced = Boolean(recentlySyncedIds?.has(party.id));
 
               return (
-                <div
+                <motion.div
                   key={party.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2 text-xs"
+                  layout="position"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.22,
+                    delay: Math.min(idx, 8) * 0.025,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  className={`bg-white rounded-2xl border p-4 shadow-2xs space-y-2 text-xs ${
+                    isSynced ? 'animate-sync-highlight border-emerald-400' : 'border-slate-200'
+                  }`}
                 >
                   {(() => {
                     const numberOfPeople =
@@ -2064,6 +2352,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                               <PartyPopper className="w-4 h-4 text-amber-600" />
                               <span>{party.name}</span>
+                              {isSynced && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-extrabold uppercase tracking-wide shrink-0">
+                                  Vừa cập nhật
+                                </span>
+                              )}
                             </div>
                             <div className="text-slate-500 text-xs mt-0.5 flex items-center gap-1.5 flex-wrap">
                               <span>{party.date}</span>
@@ -2137,7 +2430,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       </>
                     );
                   })()}
-                </div>
+                </motion.div>
               );
             })
           )}
@@ -2225,8 +2518,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       />
 
       {/* Floating Action Button (FAB) on Mobile for instant transaction logging */}
-      <div className="fixed bottom-6 right-4 sm:hidden z-30 pointer-events-auto">
+      <div className="fixed bottom-20 right-4 sm:hidden z-30 pointer-events-auto">
         <motion.button
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 24, delay: 0.12 }}
           whileTap={{ scale: 0.9 }}
           type="button"
           onClick={() => {

@@ -71,10 +71,22 @@ let sheetsDataSyncPromise: Promise<void> | null = null;
 let sheetsSettingsSyncPromise: Promise<void> | null = null;
 let lastFullSyncAt = 0;
 let lastSettingsSyncAt = 0;
+let lastRemoteSyncRevision = 0;
 let lastSheetsErrorAt = 0;
 let lastSheetsError: string | null = null;
 let lastSheetsErrorCode: 'SHEETS_NOT_CONFIGURED' | 'SHEETS_LEGACY_SCRIPT' | 'SHEETS_UNAVAILABLE' | null = null;
 let needsScriptUpgrade = false;
+
+let sheetsWriteQueue: Promise<any> = Promise.resolve();
+
+function withSheetsWriteLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = sheetsWriteQueue.then(task, task);
+  sheetsWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 function loadEmptyDatabase(): SheetsDatabaseSchema {
   return {
@@ -210,9 +222,15 @@ async function ensureSheetsDataSync(forceRefresh = false, overrideUrl?: string) 
   }
 
   if (!sheetsDataSyncPromise) {
-    sheetsDataSyncPromise = (async () => {
+    sheetsDataSyncPromise = withSheetsWriteLock(async () => {
+      if (!forceRefresh && inMemoryDb && isSheetsDataLoaded && Date.now() - lastFullSyncAt < 10000) {
+        return;
+      }
       try {
         const remote = await loadAllDataFromSheets(cfg.appsScriptUrl);
+        if (remote.syncRevision && remote.syncRevision > lastRemoteSyncRevision) {
+          lastRemoteSyncRevision = remote.syncRevision;
+        }
         remote.settings = {
           ...remote.settings,
           googleAppsScriptUrl: cfg.appsScriptUrl,
@@ -233,13 +251,14 @@ async function ensureSheetsDataSync(forceRefresh = false, overrideUrl?: string) 
       } finally {
         sheetsDataSyncPromise = null;
       }
-    })();
+    });
   }
   return sheetsDataSyncPromise;
 }
 
 if (!IS_VERCEL) {
   ensureSheetsSettingsSync();
+  ensureSheetsDataSync();
 }
 
 const app = express();
@@ -344,7 +363,6 @@ type ServerSyncScope = 'all' | 'debtors' | 'transactions' | 'parties' | 'setting
 let serverSyncRevision = Date.now();
 let lastSyncScope: ServerSyncScope = 'all';
 let lastSyncEventAt = new Date().toISOString();
-let lastRemoteSyncRevision = 0;
 let lastRemoteVersionCheckAt = 0;
 const sseSyncClients = new Set<express.Response>();
 
@@ -751,6 +769,13 @@ app.get('/api/settings', async (req, res) => {
         message: 'Hệ thống đang tạm gián đoạn kết nối. Vui lòng thử lại sau.',
       });
     }
+
+    // Pre-hydrate full ledger data into server RAM in background while user is at login screen
+    // (never exposed in /api/settings; returned immediately once admin authenticates)
+    if (!isSheetsDataLoaded || force || Date.now() - lastFullSyncAt > 10000) {
+      void ensureSheetsDataSync(force, reqUrl);
+    }
+
     const {
       ownerPassword: _p,
       reminderMessageTemplate: _r,
@@ -904,18 +929,24 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     if (isMatched) {
+      // Ensure full workspace data is hydrated in server RAM (reusing any in-flight preload)
+      if (!isSheetsDataLoaded) {
+        await ensureSheetsDataSync(false, reqUrl);
+      }
+
+      const authedDb = getDatabase();
       const authLatencyMs = Date.now() - startedAt;
       const matchedBy = isPhoneMatch ? 'Số điện thoại chủ sổ' : 'Mật khẩu quản trị';
       const usedMethod = methodHint === 'FACE_ID' ? 'FaceID / Sinh trắc học' : matchedBy;
       const loginStats = {
-        debtorsCount: Array.isArray(db.debtors) ? db.debtors.length : 0,
-        transactionsCount: Array.isArray(db.transactions) ? db.transactions.length : 0,
-        partiesCount: Array.isArray(db.parties) ? db.parties.length : 0,
+        debtorsCount: Array.isArray(authedDb.debtors) ? authedDb.debtors.length : 0,
+        transactionsCount: Array.isArray(authedDb.transactions) ? authedDb.transactions.length : 0,
+        partiesCount: Array.isArray(authedDb.parties) ? authedDb.parties.length : 0,
       };
       const safeEnv = clientEnv && typeof clientEnv === 'object' ? clientEnv : {};
       const deviceDesc = typeof safeEnv.device === 'string' && safeEnv.device ? safeEnv.device : 'Web';
       const appModeDesc = typeof safeEnv.appMode === 'string' && safeEnv.appMode ? ` (${safeEnv.appMode})` : '';
-      const ownerName = db.settings?.ownerName || 'Admin';
+      const ownerName = authedDb.settings?.ownerName || 'Admin';
 
       const recordedLoginLog = await recordServerAuditLog(
         {
@@ -957,7 +988,15 @@ app.post('/api/auth/login', async (req, res) => {
       return res.json({
         success: true,
         token: OWNER_TOKEN,
-        settings: db.settings,
+        settings: authedDb.settings,
+        sheetsDataLoaded: isSheetsDataLoaded,
+        ...(isSheetsDataLoaded
+          ? {
+              debtors: authedDb.debtors,
+              transactions: authedDb.transactions,
+              parties: authedDb.parties,
+            }
+          : {}),
         clientMeta,
         authLatencyMs,
         matchedBy,
@@ -1013,6 +1052,9 @@ app.get('/api/owner/data', authMiddleware, async (req, res) => {
           return inMemoryDb;
         }
         const loaded = await loadAllDataFromSheets(cfg.appsScriptUrl);
+        if (loaded.syncRevision && loaded.syncRevision > lastRemoteSyncRevision) {
+          lastRemoteSyncRevision = loaded.syncRevision;
+        }
         loaded.settings = {
           ...loaded.settings,
           googleAppsScriptUrl: cfg.appsScriptUrl,
@@ -1073,17 +1115,6 @@ app.get('/api/owner/data', authMiddleware, async (req, res) => {
     settings: db.settings,
   });
 });
-
-let sheetsWriteQueue: Promise<any> = Promise.resolve();
-
-function withSheetsWriteLock<T>(task: () => Promise<T>): Promise<T> {
-  const run = sheetsWriteQueue.then(task, task);
-  sheetsWriteQueue = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
-}
 
 class RouteValidationError extends Error {
   status: number;

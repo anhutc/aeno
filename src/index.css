@@ -73,8 +73,30 @@ input::-ms-clear {
   will-change: transform;
 }
 
+@keyframes sync-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.45), 0 8px 20px -6px rgba(16, 185, 129, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22), 0 10px 24px -6px rgba(16, 185, 129, 0.32);
+  }
+}
+
+.animate-sync-highlight {
+  animation: sync-glow-pulse 1.1s ease-in-out 2;
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-ledger-shimmer {
+  .animate-ledger-shimmer,
+  .animate-sync-highlight {
     animation: none;
   }
 }

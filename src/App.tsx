@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { RefreshCw, AlertCircle, LogOut, CheckCircle2, X } from 'lucide-react';
 import { Debtor, Transaction, PartySplit, AppSettings, AuditLog } from './types';
 import {
@@ -29,6 +29,7 @@ import {
   apiFetchRemoteAuditLogs,
   getStoredOwnerToken,
   removeStoredOwnerToken,
+  OwnerPrefetchedData,
 } from './utils/api';
 import {
   loadSettings,
@@ -84,6 +85,59 @@ export default function App() {
   const [ownerDataStatus, setOwnerDataStatus] = useState<'IDLE' | 'LOADING' | 'READY' | 'ERROR'>('IDLE');
   const ownerDataStatusRef = useRef<'IDLE' | 'LOADING' | 'READY' | 'ERROR'>('IDLE');
   ownerDataStatusRef.current = ownerDataStatus;
+
+  // Track IDs of debtors / transactions / parties updated via live multi-device sync
+  const [recentlySyncedIds, setRecentlySyncedIds] = useState<Set<string>>(() => new Set());
+  const prevSnapshotRef = useRef<{
+    debtors: Map<string, string>;
+    transactions: Map<string, string>;
+    parties: Map<string, string>;
+  }>({
+    debtors: new Map(),
+    transactions: new Map(),
+    parties: new Map(),
+  });
+  const syncHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const syncSnapshotAndDetectUpdates = useCallback(
+    (nextDebtors: Debtor[], nextTransactions: Transaction[], nextParties: PartySplit[], detectDiff: boolean) => {
+      const nextDebtorMap = new Map<string, string>(nextDebtors.map((d) => [d.id, JSON.stringify(d)]));
+      const nextTxMap = new Map<string, string>(nextTransactions.map((t) => [t.id, JSON.stringify(t)]));
+      const nextPartyMap = new Map<string, string>(nextParties.map((p) => [p.id, JSON.stringify(p)]));
+
+      if (detectDiff) {
+        const changedIds = new Set<string>();
+        nextDebtorMap.forEach((sig, id) => {
+          if (prevSnapshotRef.current.debtors.get(id) !== sig) changedIds.add(id);
+        });
+        nextTxMap.forEach((sig, id) => {
+          if (prevSnapshotRef.current.transactions.get(id) !== sig) {
+            changedIds.add(id);
+            const tx = nextTransactions.find((t) => t.id === id);
+            if (tx?.debtorId) changedIds.add(tx.debtorId);
+          }
+        });
+        nextPartyMap.forEach((sig, id) => {
+          if (prevSnapshotRef.current.parties.get(id) !== sig) changedIds.add(id);
+        });
+
+        if (changedIds.size > 0) {
+          setRecentlySyncedIds(changedIds);
+          if (syncHighlightTimerRef.current) clearTimeout(syncHighlightTimerRef.current);
+          syncHighlightTimerRef.current = setTimeout(() => {
+            setRecentlySyncedIds(new Set());
+          }, 2600);
+        }
+      }
+
+      prevSnapshotRef.current = {
+        debtors: nextDebtorMap,
+        transactions: nextTxMap,
+        parties: nextPartyMap,
+      };
+    },
+    []
+  );
 
   useEffect(() => {
     const handleLogRecorded = (e: any) => {
@@ -165,6 +219,9 @@ export default function App() {
     return () => {
       if (appToastTimerRef.current) {
         clearTimeout(appToastTimerRef.current);
+      }
+      if (syncHighlightTimerRef.current) {
+        clearTimeout(syncHighlightTimerRef.current);
       }
     };
   }, []);
@@ -310,6 +367,9 @@ export default function App() {
       const nextDebtors = Array.isArray(data.debtors) ? data.debtors : [];
       const nextParties = Array.isArray(data.parties) ? data.parties : [];
       const nextTransactions = Array.isArray(data.transactions) ? data.transactions : [];
+
+      const shouldDetectLiveUpdates = ownerDataStatusRef.current === 'READY';
+      syncSnapshotAndDetectUpdates(nextDebtors, nextTransactions, nextParties, shouldDetectLiveUpdates);
 
       setDebtors(nextDebtors);
       setParties(nextParties);
@@ -544,6 +604,8 @@ export default function App() {
     setDebtors([]);
     setTransactions([]);
     setParties([]);
+    setRecentlySyncedIds(new Set());
+    prevSnapshotRef.current = { debtors: new Map(), transactions: new Map(), parties: new Map() };
     setGuestInitialDebtor(null);
     setSelectedDetailDebtor(null);
     setEditingDebtor(null);
@@ -729,11 +791,41 @@ export default function App() {
   }, []);
   syncRemoteAuditLogsRef.current = syncRemoteAuditLogs;
 
-  const handleOwnerLoginSuccess = () => {
-    setOwnerDataStatus('LOADING');
+  const handleOwnerLoginSuccess = (prefetchedData?: OwnerPrefetchedData) => {
     setIsOwnerAuthenticated(true);
     setCurrentView('OWNER');
     window.location.hash = 'owner';
+
+    if (prefetchedData && Array.isArray(prefetchedData.debtors)) {
+      const nextP = Array.isArray(prefetchedData.parties) ? prefetchedData.parties : [];
+      const nextT = Array.isArray(prefetchedData.transactions) ? prefetchedData.transactions : [];
+      syncSnapshotAndDetectUpdates(prefetchedData.debtors, nextT, nextP, false);
+      setDebtors(prefetchedData.debtors);
+      setParties(nextP);
+      setTransactions(nextT);
+      if (prefetchedData.settings) {
+        const existingLocal = loadSettings();
+        const mergedSettings: AppSettings = {
+          ...existingLocal,
+          ...prefetchedData.settings,
+        };
+        setSettings(mergedSettings);
+        saveSettings(mergedSettings);
+      }
+      setOwnerDataStatus('READY');
+      syncRemoteAuditLogs(false);
+      // Silently verify remote Sheets revision in background without blocking UI
+      checkServerSyncRevision(true)
+        .then((rev) => {
+          if (rev.changed && getStoredOwnerToken()) {
+            refreshDataFromServer(true);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    setOwnerDataStatus('LOADING');
     refreshDataFromServer(true);
     syncRemoteAuditLogs(false);
   };
@@ -1070,6 +1162,7 @@ export default function App() {
   const showStartupGate = !isOwnerAuthenticated && !guestInitialDebtor && (isStartupGatePending || isStartupGateError);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="h-full h-dvh flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden">
       {showStartupGate ? (
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -1261,6 +1354,7 @@ export default function App() {
                   transactions={transactions}
                   parties={parties}
                   settings={settings}
+                  recentlySyncedIds={recentlySyncedIds}
                   onOpenAddDebtor={() => {
                     setEditingDebtor(null);
                     setIsAddDebtorOpen(true);
@@ -1450,5 +1544,6 @@ export default function App() {
       </AnimatePresence>
 
     </div>
+    </MotionConfig>
   );
 }

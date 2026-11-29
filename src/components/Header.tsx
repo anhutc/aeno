@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Wallet,
   Settings,
@@ -125,17 +126,33 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-300 text-slate-700 border-slate-200/80'
               } ${activeGuestDebtor ? 'hidden sm:inline-flex' : 'inline-flex'}`}
             >
-              {copiedLink ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="hidden sm:inline">Đã sao chép</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4 text-slate-600 shrink-0" />
-                  <span className="hidden sm:inline">Sao chép</span>
-                </>
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {copiedLink ? (
+                  <motion.span
+                    key="copied"
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={{ duration: 0.14 }}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="hidden sm:inline">Đã sao chép</span>
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="copy"
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={{ duration: 0.14 }}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Copy className="w-4 h-4 text-slate-600 shrink-0" />
+                    <span className="hidden sm:inline">Sao chép</span>
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
 
             {/* OWNER MODE: Desktop-only Switcher & Logout (Mobile uses BottomNavBar) */}
@@ -143,56 +160,67 @@ export const Header: React.FC<HeaderProps> = ({
               <>
                 {isOwnerDataReady && (
                 <div className="hidden sm:flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 shrink-0">
-                  <button
-                    type="button"
-                    id="nav-owner-mode-btn"
-                    onClick={() => onViewChange('OWNER')}
-                    title="Trang quản lý"
-                    aria-label="Tổng quan"
-                    className={`flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      currentView === 'OWNER'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <LayoutDashboard className={`w-4 h-4 shrink-0 ${currentView === 'OWNER' ? 'text-emerald-600' : 'text-slate-500'}`} />
-                    <span>Tổng quan</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    id="nav-logs-mode-btn"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      onViewChange('LOGS');
-                    }}
-                    title="Nhật ký thao tác & Kiểm vết"
-                    aria-label="Nhật ký"
-                    className={`flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      currentView === 'LOGS'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <ClipboardList className={`w-4 h-4 shrink-0 ${currentView === 'LOGS' ? 'text-emerald-600' : 'text-slate-500'}`} />
-                    <span>Nhật ký</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    id="nav-settings-mode-btn"
-                    onClick={() => onViewChange('SETTINGS')}
-                    title="Cài đặt hệ thống"
-                    aria-label="Cài Đặt"
-                    className={`flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      currentView === 'SETTINGS'
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Settings className={`w-4 h-4 shrink-0 ${currentView === 'SETTINGS' ? 'text-emerald-600' : 'text-slate-500'}`} />
-                    <span>Cài Đặt</span>
-                  </button>
+                  {[
+                    {
+                      id: 'OWNER' as const,
+                      domId: 'nav-owner-mode-btn',
+                      label: 'Tổng quan',
+                      title: 'Trang quản lý',
+                      icon: LayoutDashboard,
+                      withHaptic: false,
+                    },
+                    {
+                      id: 'LOGS' as const,
+                      domId: 'nav-logs-mode-btn',
+                      label: 'Nhật ký',
+                      title: 'Nhật ký thao tác & Kiểm vết',
+                      icon: ClipboardList,
+                      withHaptic: true,
+                    },
+                    {
+                      id: 'SETTINGS' as const,
+                      domId: 'nav-settings-mode-btn',
+                      label: 'Cài Đặt',
+                      title: 'Cài đặt hệ thống',
+                      icon: Settings,
+                      withHaptic: false,
+                    },
+                  ].map((navItem) => {
+                    const Icon = navItem.icon;
+                    const isActive = currentView === navItem.id;
+                    return (
+                      <button
+                        key={navItem.id}
+                        type="button"
+                        id={navItem.domId}
+                        onClick={() => {
+                          if (navItem.withHaptic) triggerHaptic('selection');
+                          onViewChange(navItem.id);
+                        }}
+                        title={navItem.title}
+                        aria-label={navItem.label}
+                        className={`relative flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="desktop-header-nav-pill"
+                            transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                            className="absolute inset-0 rounded-lg bg-white shadow-2xs border border-slate-200/60"
+                          />
+                        )}
+                        <span className="relative z-10 flex items-center gap-1.5">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 transition-colors ${
+                              isActive ? 'text-emerald-600' : 'text-slate-500'
+                            }`}
+                          />
+                          <span>{navItem.label}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
                 )}
 

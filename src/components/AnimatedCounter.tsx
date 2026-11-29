@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 
 interface AnimatedCounterProps {
   value: number;
@@ -11,13 +12,14 @@ interface AnimatedCounterProps {
 
 export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
   value,
-  duration = 700,
+  duration = 650,
   formatter,
   prefix = '',
   suffix = '',
   className = '',
 }) => {
   const [displayValue, setDisplayValue] = useState(value);
+  const [pulseTick, setPulseTick] = useState(0);
   const prevValueRef = useRef(value);
   const startTimeRef = useRef<number | null>(null);
   const animFrameRef = useRef<number | null>(null);
@@ -31,6 +33,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
       return;
     }
 
+    setPulseTick((t) => t + 1);
     let cancel = false;
     startTimeRef.current = null;
 
@@ -71,10 +74,15 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
     : displayValue.toLocaleString('vi-VN');
 
   return (
-    <span className={`inline-block tabular-nums transition-colors duration-300 ${className}`}>
+    <motion.span
+      key={pulseTick > 0 ? 'active' : 'init'}
+      animate={pulseTick > 0 ? { scale: [1, 1.03, 1] } : undefined}
+      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+      className={`inline-block tabular-nums transition-colors duration-300 ${className}`}
+    >
       {prefix}
       {formatted}
       {suffix}
-    </span>
+    </motion.span>
   );
 };

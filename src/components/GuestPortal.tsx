@@ -8,6 +8,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calendar,
@@ -600,9 +601,18 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
           <div className="inline-flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/60 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/90 font-mono shadow-2xs shrink-0 select-none transition-colors">
             <span className="text-slate-500 text-xs sm:text-sm hidden xs:inline font-medium">Mật khẩu:</span>
             <span className="text-slate-500 text-xs xs:hidden font-medium">MK:</span>
-            <span className="text-slate-900 font-black text-xs sm:text-sm tracking-wider">
-              {showPin ? debtor.pin : '••••'}
-            </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={showPin ? 'pin-visible' : 'pin-hidden'}
+                initial={{ opacity: 0, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, filter: 'blur(4px)' }}
+                transition={{ duration: 0.16 }}
+                className="text-slate-900 font-black text-xs sm:text-sm tracking-wider inline-block"
+              >
+                {showPin ? debtor.pin : '••••'}
+              </motion.span>
+            </AnimatePresence>
             <button
               type="button"
               onClick={handleToggleShowPin}
@@ -808,11 +818,31 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                       }`}
                       title="Sao chép số tài khoản"
                     >
-                      {copiedAcc ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {copiedAcc ? (
+                          <motion.span
+                            key="check-acc"
+                            initial={{ scale: 0.6, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.6, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                            className="inline-flex"
+                          >
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="copy-acc"
+                            initial={{ scale: 0.6, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.6, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                            className="inline-flex"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                       <span>{copiedAcc ? 'Đã sao chép' : 'Sao chép STK'}</span>
                     </button>
                   </div>
@@ -845,11 +875,31 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                         title="Chạm để sao chép số tiền"
                       >
                         <span>{formatVND(currentBalance)}</span>
-                        {copiedAmount ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5 text-slate-400 group-hover:text-rose-600 shrink-0 transition-colors" />
-                        )}
+                        <AnimatePresence mode="wait" initial={false}>
+                          {copiedAmount ? (
+                            <motion.span
+                              key="check-amt"
+                              initial={{ scale: 0.6, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ scale: 0.6, opacity: 0 }}
+                              transition={{ duration: 0.14 }}
+                              className="inline-flex"
+                            >
+                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            </motion.span>
+                          ) : (
+                            <motion.span
+                              key="copy-amt"
+                              initial={{ scale: 0.6, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ scale: 0.6, opacity: 0 }}
+                              transition={{ duration: 0.14 }}
+                              className="inline-flex"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-slate-400 group-hover:text-rose-600 shrink-0 transition-colors" />
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
                       </button>
                     </div>
                   </div>
@@ -869,11 +919,31 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                           className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                           title="Sao chép số điện thoại"
                         >
-                          {copiedPhone ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 text-slate-500" />
-                          )}
+                          <AnimatePresence mode="wait" initial={false}>
+                            {copiedPhone ? (
+                              <motion.span
+                                key="check-phone"
+                                initial={{ scale: 0.6, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.6, opacity: 0 }}
+                                transition={{ duration: 0.14 }}
+                                className="inline-flex"
+                              >
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              </motion.span>
+                            ) : (
+                              <motion.span
+                                key="copy-phone"
+                                initial={{ scale: 0.6, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.6, opacity: 0 }}
+                                transition={{ duration: 0.14 }}
+                                className="inline-flex"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
                           <span>{copiedPhone ? 'Đã chép' : 'Chép SĐT'}</span>
                         </button>
                         <a
@@ -988,46 +1058,67 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
               <button
                 type="button"
                 onClick={() => setSortOrder('newest')}
-                className={`px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`relative px-3 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   sortOrder === 'newest'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs'
+                    ? 'text-slate-900 font-bold'
                     : 'hover:text-slate-900 text-slate-500'
                 }`}
                 title="Sắp xếp mới nhất lên đầu"
               >
-                <ArrowDownWideNarrow className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
-                <span>Mới nhất</span>
+                {sortOrder === 'newest' && (
+                  <motion.span
+                    layoutId="guest-sort-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
+                  />
+                )}
+                <ArrowDownWideNarrow className="relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
+                <span className="relative z-10">Mới nhất</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSortOrder('oldest')}
-                className={`px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`relative px-3 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   sortOrder === 'oldest'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs'
+                    ? 'text-slate-900 font-bold'
                     : 'hover:text-slate-900 text-slate-500'
                 }`}
                 title="Sắp xếp cũ nhất lên đầu"
               >
-                <ArrowUpNarrowWide className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400" />
-                <span>Cũ nhất</span>
+                {sortOrder === 'oldest' && (
+                  <motion.span
+                    layoutId="guest-sort-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs"
+                  />
+                )}
+                <ArrowUpNarrowWide className="relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400" />
+                <span className="relative z-10">Cũ nhất</span>
               </button>
             </div>
           </div>
 
           {/* 🔘 Segmented Control Bố Cục Thống Nhất - Tối Ưu Mobile Vuốt Ngang & Desktop Dàn Đều */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-2xl mb-4 text-xs sm:text-sm font-bold border border-slate-200/60 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-2xl mb-4 text-xs sm:text-sm font-bold border border-slate-200/60 overflow-x-auto scrollbar-none">
             <button
               type="button"
               onClick={() => setTypeFilter('ALL')}
-              className={`py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
+              className={`relative py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
                 typeFilter === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-black'
+                  ? 'text-slate-900 font-black'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
               }`}
             >
-              <span>Tất cả</span>
+              {typeFilter === 'ALL' && (
+                <motion.span
+                  layoutId="guest-tx-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-white rounded-xl shadow-sm border border-slate-200/80"
+                />
+              )}
+              <span className="relative z-10">Tất cả</span>
               <span
-                className={`text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono ${
+                className={`relative z-10 text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono ${
                   typeFilter === 'ALL' ? 'bg-slate-100 text-slate-800' : 'bg-slate-200/70 text-slate-600'
                 }`}
               >
@@ -1038,16 +1129,23 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
             <button
               type="button"
               onClick={() => setTypeFilter('ADD')}
-              className={`py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
+              className={`relative py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
                 typeFilter === 'ADD'
-                  ? 'bg-rose-500 text-white shadow-sm font-black'
+                  ? 'text-white font-black'
                   : 'text-rose-700 hover:bg-rose-50/70'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5 shrink-0 hidden xs:inline" />
-              <span>Tiền nợ</span>
+              {typeFilter === 'ADD' && (
+                <motion.span
+                  layoutId="guest-tx-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-rose-500 rounded-xl shadow-sm"
+                />
+              )}
+              <TrendingUp className="relative z-10 w-3.5 h-3.5 shrink-0 hidden xs:inline" />
+              <span className="relative z-10">Tiền nợ</span>
               <span
-                className={`text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
+                className={`relative z-10 text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
                   typeFilter === 'ADD' ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-800'
                 }`}
               >
@@ -1058,16 +1156,23 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
             <button
               type="button"
               onClick={() => setTypeFilter('SUB')}
-              className={`py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
+              className={`relative py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
                 typeFilter === 'SUB'
-                  ? 'bg-emerald-600 text-white shadow-sm font-black'
+                  ? 'text-white font-black'
                   : 'text-emerald-700 hover:bg-emerald-50/70'
               }`}
             >
-              <TrendingDown className="w-3.5 h-3.5 shrink-0 hidden xs:inline" />
-              <span>Đã trả</span>
+              {typeFilter === 'SUB' && (
+                <motion.span
+                  layoutId="guest-tx-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-emerald-600 rounded-xl shadow-sm"
+                />
+              )}
+              <TrendingDown className="relative z-10 w-3.5 h-3.5 shrink-0 hidden xs:inline" />
+              <span className="relative z-10">Đã trả</span>
               <span
-                className={`text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
+                className={`relative z-10 text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
                   typeFilter === 'SUB' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
@@ -1079,16 +1184,23 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
               <button
                 type="button"
                 onClick={() => setTypeFilter('SPLIT')}
-                className={`py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
+                className={`relative py-2 sm:py-2.5 px-3 sm:px-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center shrink-0 sm:flex-1 whitespace-nowrap ${
                   typeFilter === 'SPLIT'
-                    ? 'bg-amber-600 text-white shadow-sm font-black'
+                    ? 'text-white font-black'
                     : 'text-amber-800 hover:bg-amber-50/70'
                 }`}
               >
-                <Users className="w-3.5 h-3.5 shrink-0 hidden xs:inline" />
-                <span>Cuộc vui</span>
+                {typeFilter === 'SPLIT' && (
+                  <motion.span
+                    layoutId="guest-tx-filter-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-amber-600 rounded-xl shadow-sm"
+                  />
+                )}
+                <Users className="relative z-10 w-3.5 h-3.5 shrink-0 hidden xs:inline" />
+                <span className="relative z-10">Cuộc vui</span>
                 <span
-                  className={`text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
+                  className={`relative z-10 text-[10.5px] sm:text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
                     typeFilter === 'SPLIT' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
                   }`}
                 >
@@ -1177,11 +1289,31 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                     className="px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer border border-slate-200/80 active:scale-95"
                     title="Sao chép số tài khoản ngân hàng"
                   >
-                    {copiedAcc ? (
-                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    )}
+                    <AnimatePresence mode="wait" initial={false}>
+                      {copiedAcc ? (
+                        <motion.span
+                          key="sticky-check"
+                          initial={{ scale: 0.6, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          exit={{ scale: 0.6, opacity: 0 }}
+                          transition={{ duration: 0.14 }}
+                          className="inline-flex"
+                        >
+                          <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
+                        </motion.span>
+                      ) : (
+                        <motion.span
+                          key="sticky-copy"
+                          initial={{ scale: 0.6, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          exit={{ scale: 0.6, opacity: 0 }}
+                          transition={{ duration: 0.14 }}
+                          className="inline-flex"
+                        >
+                          <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                     <span>{copiedAcc ? 'Đã chép STK' : 'Chép STK'}</span>
                   </button>
 
@@ -1265,221 +1397,325 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
       )}
 
       {/* 📱 POPUP / BOTTOM SHEET XEM NHANH MÃ QR VÀ CHI TIẾT CHUYỂN KHOẢN */}
-      <AnimatePresence>
-        {showQrModal && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/25 backdrop-blur-xs"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowQrModal(false);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 16 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="bg-white rounded-3xl border border-slate-200/90 max-w-sm sm:max-w-md w-full p-4 sm:p-6 space-y-4 shadow-2xl relative my-auto"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </div>
-                  <span>Quét QR Thanh Toán</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowQrModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-                  title="Đóng popup"
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showQrModal && (
+              <div
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto overscroll-contain"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setShowQrModal(false);
+                }}
+              >
+                <motion.div
+                  drag="y"
+                  dragConstraints={{ top: 0, bottom: 0 }}
+                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  onDragEnd={(_e, info) => {
+                    if (info.offset.y > 100 || info.velocity.y > 350) {
+                      triggerHaptic('selection');
+                      setShowQrModal(false);
+                    }
+                  }}
+                  initial={{ opacity: 0, scale: 0.96, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 20 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden"
                 >
-                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              </div>
+                  {/* Mobile Drag Handle */}
+                  <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto mt-2.5 mb-1 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
 
-              {/* VietQR Image Container */}
-              {vietQrUrl ? (
-                <div className="flex flex-col items-center justify-center p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
-                  <div className="bg-white p-2.5 rounded-xl shadow-xs border border-slate-200/60 inline-flex items-center justify-center">
-                    <img
-                      src={vietQrUrl}
-                      alt="Mã QR thanh toán"
-                      className="w-48 h-48 sm:w-60 sm:h-60 object-contain"
-                    />
-                  </div>
-                  <p className="mt-2.5 text-xs sm:text-sm font-semibold text-slate-600 text-center">
-                    Mở ứng dụng ngân hàng và quét mã để thanh toán
-                  </p>
-                </div>
-              ) : (
-                <div className="p-4 bg-slate-50 text-slate-500 rounded-2xl text-xs sm:text-sm text-center">
-                  Chưa cấu hình tài khoản ngân hàng để tạo mã QR.
-                </div>
-              )}
-
-              {/* Quick Details & Copy Rows */}
-              <div className="space-y-2 text-xs sm:text-sm text-slate-700 bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200/70">
-                <div className="flex items-center justify-between py-1 border-b border-slate-200/60">
-                  <span className="text-slate-500 font-medium">Ngân hàng:</span>
-                  <strong className="text-slate-900 font-bold">{activeSettings.bankName}</strong>
-                </div>
-
-                <div className="flex items-center justify-between py-1 border-b border-slate-200/60">
-                  <span className="text-slate-500 font-medium">Chủ tài khoản:</span>
-                  <strong className="text-slate-900 font-bold uppercase">{activeSettings.accountName}</strong>
-                </div>
-
-                <div className="flex items-center justify-between py-1 border-b border-slate-200/60">
-                  <span className="text-slate-500 font-medium">Số tài khoản:</span>
-                  <div className="flex items-center gap-1.5">
+                  {/* Fixed Header */}
+                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
+                    <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </div>
+                      <span>Quét QR Thanh Toán</span>
+                    </div>
                     <button
                       type="button"
-                      onClick={copyAccountNumber}
-                      className="px-2 py-0.5 text-xs bg-white border border-slate-200 rounded-md font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                      onClick={() => setShowQrModal(false)}
+                      className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                      title="Đóng popup"
                     >
-                      {copiedAcc ? 'Đã chép' : 'Chép'}
+                      <X className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
-                    <strong className="font-mono text-slate-900 font-bold tracking-wide">{activeSettings.accountNumber}</strong>
                   </div>
-                </div>
 
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-slate-500 font-medium">Số tiền cần trả:</span>
-                  <div className="flex items-center gap-1.5">
-                    <strong className="font-mono text-rose-600 font-black text-sm sm:text-base">{formatVND(currentBalance)}</strong>
-                  </div>
-                </div>
-              </div>
-
-              {/* Close Button */}
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="w-full py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-center border border-slate-200"
-              >
-                Đóng
-              </button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* 📱 POPUP / BOTTOM SHEET LIÊN HỆ CHỦ SỔ NHẬN TIỀN */}
-      <AnimatePresence>
-        {showContactModal && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/25 backdrop-blur-xs"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowContactModal(false);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 16 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="bg-white rounded-3xl border border-slate-200/90 max-w-sm sm:max-w-md w-full p-4 sm:p-6 space-y-4 shadow-2xl relative my-auto"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <Phone className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </div>
-                  <span>Thông Tin Liên Hệ</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowContactModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-                  title="Đóng popup"
-                >
-                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              </div>
-
-              {/* Amount info */}
-              <div className="p-3.5 sm:p-4 bg-emerald-50 rounded-2xl border border-emerald-100 text-center">
-                <span className="text-xs sm:text-sm text-emerald-700 font-bold uppercase block">
-                  Số tiền bạn được nhận lại
-                </span>
-                <span className="text-xl sm:text-3xl font-black font-mono text-emerald-700 block mt-0.5">
-                  +{formatVND(Math.abs(currentBalance))}
-                </span>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  Hãy gửi STK ngân hàng của bạn cho <strong>{activeSettings.ownerName}</strong> để nhận lại tiền nhé!
-                </p>
-              </div>
-
-              {/* Contact actions */}
-              <div className="space-y-2.5">
-                {contactPhone ? (
-                  <>
-                    <div className="flex items-center justify-between p-3 sm:p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80">
-                      <div>
-                        <span className="text-xs text-slate-400 uppercase font-bold block">SĐT / Zalo Chủ Sổ</span>
-                        <strong className="text-sm sm:text-base font-mono font-bold text-slate-900">{contactPhone}</strong>
+                  {/* Scrollable Body */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-3.5 sm:py-5 space-y-3.5">
+                    {/* VietQR Image Container */}
+                    {vietQrUrl ? (
+                      <div className="flex flex-col items-center justify-center p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
+                        {!qrImgError ? (
+                          <div className="bg-white p-2 rounded-xl shadow-xs border border-slate-200/60 inline-flex items-center justify-center">
+                            <img
+                              src={vietQrUrl}
+                              alt="Mã QR thanh toán"
+                              referrerPolicy="no-referrer"
+                              onError={() => setQrImgError(true)}
+                              className="w-40 h-40 xs:w-44 xs:h-44 sm:w-52 sm:h-52 max-w-full object-contain"
+                            />
+                          </div>
+                        ) : (
+                          <div className="py-5 px-3 text-center space-y-1 text-slate-500">
+                            <QrCode className="w-9 h-9 mx-auto text-slate-300" />
+                            <p className="text-xs font-semibold text-slate-600">
+                              Không tải được ảnh mã QR
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              Vui lòng sao chép số tài khoản bên dưới
+                            </p>
+                          </div>
+                        )}
+                        <p className="mt-2 text-xs font-semibold text-slate-600 text-center">
+                          Mở ứng dụng ngân hàng để quét mã thanh toán
+                        </p>
                       </div>
+                    ) : (
+                      <div className="p-4 bg-slate-50 text-slate-500 rounded-2xl text-xs sm:text-sm text-center">
+                        Chưa cấu hình tài khoản ngân hàng để tạo mã QR.
+                      </div>
+                    )}
+
+                    {/* Quick Details & Copy Rows */}
+                    <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 bg-slate-50 p-3 sm:p-4 rounded-2xl border border-slate-200/70">
+                      <div className="flex items-start justify-between gap-3 py-1 border-b border-slate-200/60">
+                        <span className="text-slate-500 font-medium shrink-0">Ngân hàng:</span>
+                        <strong className="text-slate-900 font-bold text-right break-words min-w-0">
+                          {activeSettings.bankName || activeSettings.bankId || '—'}
+                        </strong>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-3 py-1 border-b border-slate-200/60">
+                        <span className="text-slate-500 font-medium shrink-0">Chủ tài khoản:</span>
+                        <strong className="text-slate-900 font-bold uppercase text-right break-words min-w-0">
+                          {activeSettings.accountName || activeSettings.ownerName || '—'}
+                        </strong>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60">
+                        <span className="text-slate-500 font-medium shrink-0">Số tài khoản:</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={copyAccountNumber}
+                            className="px-2 py-0.5 text-[11px] bg-white border border-slate-200 rounded-md font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
+                          >
+                            {copiedAcc ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span className="text-emerald-700">Đã chép</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Chép</span>
+                              </>
+                            )}
+                          </button>
+                          <strong className="font-mono text-slate-900 font-bold tracking-wide truncate">
+                            {activeSettings.accountNumber || '—'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-1">
+                        <span className="text-slate-500 font-medium shrink-0">Số tiền cần trả:</span>
+                        <button
+                          type="button"
+                          onClick={() => copyAmountToPay(currentBalance)}
+                          className="inline-flex items-center gap-1.5 font-mono text-rose-600 font-black text-sm sm:text-base cursor-pointer hover:opacity-80"
+                          title="Chạm để sao chép số tiền"
+                        >
+                          <span>{formatVND(currentBalance)}</span>
+                          {copiedAmount ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Pinned Bottom Action Bar */}
+                  <div
+                    className="px-4 sm:px-6 pt-2.5 pb-3 sm:py-3.5 border-t border-slate-100 bg-white shrink-0 flex items-center gap-2"
+                    style={{
+                      paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 12px), 12px)',
+                    }}
+                  >
+                    {vietQrUrl && (
                       <button
                         type="button"
-                        onClick={copyPhoneNumber}
-                        className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
+                        onClick={handleDownloadQr}
+                        className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap"
                       >
-                        {copiedPhone ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Đã chép</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép</span>
-                          </>
-                        )}
+                        {downloadedQr ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+                        <span>{downloadedQr ? 'Đã lưu ảnh QR' : 'Lưu ảnh QR'}</span>
                       </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-                      <a
-                        href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                        onClick={() => logGuestContact('Gọi điện')}
-                        className="py-2.5 sm:py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
-                      >
-                        <Phone className="w-4 h-4" />
-                        <span>Gọi điện ngay</span>
-                      </a>
-                      <a
-                        href={`https://zalo.me/${contactPhone.replace(/\D/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => logGuestContact('Zalo')}
-                        className="py-2.5 sm:py-3 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                        <span>Nhắn Zalo</span>
-                      </a>
-                    </div>
-                  </>
-                ) : (
-                  <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center text-xs sm:text-sm text-slate-500">
-                    Chủ sổ chưa cập nhật số điện thoại liên hệ.
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowQrModal(false)}
+                      className={`${vietQrUrl ? 'px-5 sm:px-6' : 'w-full'} py-2.5 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-center border border-slate-200`}
+                    >
+                      Đóng
+                    </button>
                   </div>
-                )}
+                </motion.div>
               </div>
-
-              {/* Close Button */}
-              <button
-                type="button"
-                onClick={() => setShowContactModal(false)}
-                className="w-full py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-center border border-slate-200"
-              >
-                Đóng
-              </button>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
+
+      {/* 📱 POPUP / BOTTOM SHEET LIÊN HỆ CHỦ SỔ NHẬN TIỀN */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showContactModal && (
+              <div
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto overscroll-contain"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setShowContactModal(false);
+                }}
+              >
+                <motion.div
+                  drag="y"
+                  dragConstraints={{ top: 0, bottom: 0 }}
+                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  onDragEnd={(_e, info) => {
+                    if (info.offset.y > 100 || info.velocity.y > 350) {
+                      triggerHaptic('selection');
+                      setShowContactModal(false);
+                    }
+                  }}
+                  initial={{ opacity: 0, scale: 0.96, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 20 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden"
+                >
+                  {/* Mobile Drag Handle */}
+                  <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto mt-2.5 mb-1 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
+
+                  {/* Header */}
+                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
+                    <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Phone className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </div>
+                      <span>Thông Tin Liên Hệ</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowContactModal(false)}
+                      className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                      title="Đóng popup"
+                    >
+                      <X className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
+                  </div>
+
+                  {/* Scrollable Body */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+                    {/* Amount info */}
+                    <div className="p-3.5 sm:p-4 bg-emerald-50 rounded-2xl border border-emerald-100 text-center">
+                      <span className="text-xs sm:text-sm text-emerald-700 font-bold uppercase block">
+                        Số tiền bạn được nhận lại
+                      </span>
+                      <span className="text-xl sm:text-3xl font-black font-mono text-emerald-700 block mt-0.5">
+                        +{formatVND(Math.abs(currentBalance))}
+                      </span>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                        Hãy gửi STK ngân hàng của bạn cho <strong>{activeSettings.ownerName}</strong> để nhận lại tiền nhé!
+                      </p>
+                    </div>
+
+                    {/* Contact actions */}
+                    <div className="space-y-2.5">
+                      {contactPhone ? (
+                        <>
+                          <div className="flex items-center justify-between p-3 sm:p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80">
+                            <div>
+                              <span className="text-xs text-slate-400 uppercase font-bold block">SĐT / Zalo Chủ Sổ</span>
+                              <strong className="text-sm sm:text-base font-mono font-bold text-slate-900">{contactPhone}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={copyPhoneNumber}
+                              className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
+                            >
+                              {copiedPhone ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Đã chép</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Sao chép</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                            <a
+                              href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                              onClick={() => logGuestContact('Gọi điện')}
+                              className="py-2.5 sm:py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
+                            >
+                              <Phone className="w-4 h-4" />
+                              <span>Gọi điện ngay</span>
+                            </a>
+                            <a
+                              href={`https://zalo.me/${contactPhone.replace(/\D/g, '')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => logGuestContact('Zalo')}
+                              className="py-2.5 sm:py-3 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                              <span>Nhắn Zalo</span>
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center text-xs sm:text-sm text-slate-500">
+                          Chủ sổ chưa cập nhật số điện thoại liên hệ.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Pinned Footer */}
+                  <div
+                    className="px-4 sm:px-6 pt-2.5 pb-3 sm:py-3.5 border-t border-slate-100 bg-white shrink-0"
+                    style={{
+                      paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 12px), 12px)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowContactModal(false)}
+                      className="w-full py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-center border border-slate-200"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </motion.div>
   );
 };

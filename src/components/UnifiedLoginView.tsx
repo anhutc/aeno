@@ -20,8 +20,8 @@ import {
   ScanFace,
 } from 'lucide-react';
 import { AppSettings, Debtor, Transaction } from '../types';
-import { loginOwner, apiGuestLookup } from '../utils/api';
-import { loadDebtors, loadTransactions, loadSettings, recordAuditLog, getAuditEnvironmentContext } from '../utils/storage';
+import { loginOwner, apiGuestLookup, OwnerPrefetchedData } from '../utils/api';
+import { loadDebtors, loadTransactions, loadParties, loadSettings, recordAuditLog, getAuditEnvironmentContext } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LedgerWaveBars } from './DataPulseLoader';
 import {
@@ -32,7 +32,7 @@ import {
 
 interface UnifiedLoginViewProps {
   settings: AppSettings;
-  onLoginOwnerSuccess: () => void;
+  onLoginOwnerSuccess: (prefetchedData?: OwnerPrefetchedData) => void;
   onLoginGuestSuccess: (debtor: Debtor, transactions: Transaction[], settings: AppSettings) => void;
 }
 
@@ -81,9 +81,9 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
     }
   };
 
-  const handleOwnerSuccess = () => {
+  const handleOwnerSuccess = (prefetchedData?: OwnerPrefetchedData) => {
     setPasscode('');
-    onLoginOwnerSuccess();
+    onLoginOwnerSuccess(prefetchedData);
   };
 
   const handleBiometricLogin = async () => {
@@ -169,7 +169,7 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
         // 1. Kiểm tra xem có phải mật khẩu hoặc SĐT Quản lý hay không
         const ownerRes = await loginOwner(clean, methodHint);
         if (ownerRes.success) {
-          handleOwnerSuccess();
+          handleOwnerSuccess(ownerRes.ownerData);
           return;
         }
 
@@ -230,7 +230,12 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
               changes: [{ fieldLabel: 'Phương thức', before: 'Khóa', after: authMethod }],
               metadata: { authChannel: 'Local Cache', loginMethod: authMethod },
             });
-            handleOwnerSuccess();
+            handleOwnerSuccess({
+              debtors: localDebtors,
+              transactions: loadTransactions(),
+              parties: loadParties(),
+              settings: localSettings,
+            });
             return;
           }
 

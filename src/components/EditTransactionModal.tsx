@@ -166,6 +166,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             >
               <motion.div
                 id="edit-transaction-modal-card"
+                drag="y"
+                dragConstraints={{ top: 0, bottom: 0 }}
+                dragElastic={{ top: 0, bottom: 0.5 }}
+                onDragEnd={(_e, info) => {
+                  if (info.offset.y > 100 || info.velocity.y > 350) {
+                    onClose();
+                  }
+                }}
                 initial={{ opacity: 0, scale: 0.96, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 20 }}
@@ -174,7 +182,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 onClick={(e) => e.stopPropagation()}
               >
             {/* Mobile Drag Pill Handle */}
-            <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto my-3 sm:hidden shrink-0" />
+            <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto my-3 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
 
             {/* Header */}
             <div className="px-5 sm:px-6 pt-1 sm:pt-5 pb-4 flex items-center justify-between shrink-0 border-b border-slate-100 bg-white">

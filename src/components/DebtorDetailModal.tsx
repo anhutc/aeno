@@ -291,7 +291,18 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
                   <div className="inline-flex items-center gap-1.5 text-amber-900 bg-amber-50 px-2.5 py-1 rounded-xl font-mono text-xs font-semibold border border-amber-200 shadow-2xs">
                     <KeyRound className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span className="tracking-wider">{showPin ? debtor.pin : '••••••'}</span>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={showPin ? 'pin-visible' : 'pin-hidden'}
+                        initial={{ opacity: 0, filter: 'blur(4px)' }}
+                        animate={{ opacity: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, filter: 'blur(4px)' }}
+                        transition={{ duration: 0.16 }}
+                        className="tracking-wider inline-block"
+                      >
+                        {showPin ? debtor.pin : '••••••'}
+                      </motion.span>
+                    </AnimatePresence>
                     <button
                       type="button"
                       onClick={() => setShowPin(!showPin)}
@@ -306,7 +317,31 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                       className="p-1 hover:bg-amber-100 rounded text-amber-700 hover:text-amber-900 transition-colors cursor-pointer"
                       title="Sao chép mật khẩu tra cứu"
                     >
-                      {copiedPin ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {copiedPin ? (
+                          <motion.span
+                            key="check"
+                            initial={{ scale: 0.6, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.6, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                            className="inline-flex"
+                          >
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="copy"
+                            initial={{ scale: 0.6, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.6, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                            className="inline-flex"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                     </button>
                   </div>
                 </div>
@@ -508,9 +543,11 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                   </div>
                 </div>
                 <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
-                  <div
-                    className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${debtorStats.paidPercentage}%` }}
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${debtorStats.paidPercentage}%` }}
+                    transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                    className="bg-emerald-500 h-full rounded-full"
                     title={`Đã trả ${debtorStats.paidPercentage}%`}
                   />
                 </div>
@@ -578,13 +615,20 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                           setTypeFilter('ALL');
                           setVisibleLimit(25);
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                        className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                           typeFilter === 'ALL'
-                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            ? 'text-white'
                             : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        Tất cả ({statement.length})
+                        {typeFilter === 'ALL' && (
+                          <motion.span
+                            layoutId="detail-tx-filter-pill"
+                            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                            className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                          />
+                        )}
+                        <span className="relative z-10">Tất cả ({statement.length})</span>
                       </button>
                       <button
                         type="button"
@@ -592,14 +636,21 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                           setTypeFilter('ADD');
                           setVisibleLimit(25);
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                        className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
                           typeFilter === 'ADD'
-                            ? 'bg-rose-600 text-white shadow-2xs'
+                            ? 'text-white'
                             : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'
                         }`}
                       >
-                        <ArrowUpRight className="w-3 h-3" />
-                        <span>Cho vay ({debtorStats.directAddCount})</span>
+                        {typeFilter === 'ADD' && (
+                          <motion.span
+                            layoutId="detail-tx-filter-pill"
+                            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                            className="absolute inset-0 bg-rose-600 rounded-lg shadow-2xs"
+                          />
+                        )}
+                        <ArrowUpRight className="relative z-10 w-3 h-3" />
+                        <span className="relative z-10">Cho vay ({debtorStats.directAddCount})</span>
                       </button>
                       <button
                         type="button"
@@ -607,14 +658,21 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                           setTypeFilter('SUB');
                           setVisibleLimit(25);
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                        className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
                           typeFilter === 'SUB'
-                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            ? 'text-white'
                             : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
                         }`}
                       >
-                        <ArrowDownLeft className="w-3 h-3" />
-                        <span>Thu nợ ({debtorStats.subCount})</span>
+                        {typeFilter === 'SUB' && (
+                          <motion.span
+                            layoutId="detail-tx-filter-pill"
+                            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                            className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                          />
+                        )}
+                        <ArrowDownLeft className="relative z-10 w-3 h-3" />
+                        <span className="relative z-10">Thu nợ ({debtorStats.subCount})</span>
                       </button>
                       {debtorStats.splitCount > 0 && (
                         <button
@@ -623,14 +681,21 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                             setTypeFilter('SPLIT');
                             setVisibleLimit(25);
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1 ${
+                          className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
                             typeFilter === 'SPLIT'
-                              ? 'bg-amber-600 text-white shadow-2xs'
+                              ? 'text-white'
                               : 'bg-white text-amber-800 border border-amber-200 hover:bg-amber-50'
                           }`}
                         >
-                          <Users className="w-3 h-3" />
-                          <span>Cuộc vui ({debtorStats.splitCount})</span>
+                          {typeFilter === 'SPLIT' && (
+                            <motion.span
+                              layoutId="detail-tx-filter-pill"
+                              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                              className="absolute inset-0 bg-amber-600 rounded-lg shadow-2xs"
+                            />
+                          )}
+                          <Users className="relative z-10 w-3 h-3" />
+                          <span className="relative z-10">Cuộc vui ({debtorStats.splitCount})</span>
                         </button>
                       )}
                     </div>

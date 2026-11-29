@@ -342,6 +342,31 @@ export interface LoginClientMeta {
   serverTime?: string;
 }
 
+export interface OwnerPrefetchedData {
+  debtors: Debtor[];
+  transactions: Transaction[];
+  parties: PartySplit[];
+  settings: AppSettings;
+}
+
+function sortTransactionsForUi(list: Transaction[]): Transaction[] {
+  return [...list].sort(
+    (a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime()
+  );
+}
+
+function sortPartiesForUi(list: PartySplit[]): PartySplit[] {
+  return [...list].sort((a, b) => {
+    const dateA = a.date || (a.createdAt ? a.createdAt.slice(0, 10) : '');
+    const dateB = b.date || (b.createdAt ? b.createdAt.slice(0, 10) : '');
+    if (dateB !== dateA) return dateB.localeCompare(dateA);
+    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return (b.id || '').localeCompare(a.id || '');
+  });
+}
+
 export async function loginOwner(
   password: string,
   methodHint?: 'PASSWORD' | 'FACE_ID'
@@ -352,6 +377,7 @@ export async function loginOwner(
   message?: string;
   clientMeta?: LoginClientMeta;
   authLatencyMs?: number;
+  ownerData?: OwnerPrefetchedData;
 }> {
   const cleanPass = (password || '').trim();
   if (!cleanPass) {
@@ -456,16 +482,40 @@ export async function loginOwner(
 
       if (res.ok && data.success && data.token) {
         setStoredOwnerToken(data.token);
+        const prevLocal = loadSettings();
+        const mergedSettings = data.settings
+          ? {
+              ...prevLocal,
+              ...data.settings,
+            }
+          : prevLocal;
         if (data.settings) {
           if (data.settings.googleAppsScriptUrl) {
             setMemoryAppsScriptUrl(data.settings.googleAppsScriptUrl);
           }
-          const prevLocal = loadSettings();
-          saveSettings({
-            ...prevLocal,
-            ...data.settings,
-          });
+          saveSettings(mergedSettings);
         }
+
+        let ownerData: OwnerPrefetchedData | undefined;
+        if (data.sheetsDataLoaded && Array.isArray(data.debtors)) {
+          const finalDebtors: Debtor[] = data.debtors;
+          const finalTransactions = sortTransactionsForUi(
+            Array.isArray(data.transactions) ? data.transactions : []
+          );
+          const finalParties = sortPartiesForUi(
+            Array.isArray(data.parties) ? data.parties : []
+          );
+          saveDebtors(finalDebtors);
+          saveTransactions(finalTransactions);
+          saveParties(finalParties);
+          ownerData = {
+            debtors: finalDebtors,
+            transactions: finalTransactions,
+            parties: finalParties,
+            settings: mergedSettings,
+          };
+        }
+
         const s = data.settings || loadSettings();
         const isPhoneMatch = Boolean(
           s.ownerPhone && cleanPass.replace(/[\s.-]+/g, '') === String(s.ownerPhone).replace(/[\s.-]+/g, '')
@@ -485,6 +535,7 @@ export async function loginOwner(
           success: true,
           clientMeta: serverClientMeta,
           authLatencyMs: serverLatencyMs,
+          ...(ownerData ? { ownerData } : {}),
         };
       }
       if (
@@ -549,7 +600,15 @@ export async function loginOwner(
             ? 'Số điện thoại chủ sổ'
             : 'Mật khẩu quản trị';
         recordOwnerLoginSuccess('Bộ nhớ cục bộ (Offline)', methodLabel);
-        return { success: true };
+        return {
+          success: true,
+          ownerData: {
+            debtors: loadDebtors(),
+            transactions: sortTransactionsForUi(loadTransactions()),
+            parties: sortPartiesForUi(loadParties()),
+            settings,
+          },
+        };
       }
     }
   }
@@ -758,18 +817,12 @@ export async function fetchOwnerData(force = false): Promise<{
         }
 
         const finalDebtors: Debtor[] = Array.isArray(data.debtors) ? data.debtors : [];
-        const finalTransactions: Transaction[] = [...(Array.isArray(data.transactions) ? data.transactions : [])].sort(
-          (a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime()
+        const finalTransactions: Transaction[] = sortTransactionsForUi(
+          Array.isArray(data.transactions) ? data.transactions : []
         );
-        const finalParties: PartySplit[] = [...(Array.isArray(data.parties) ? data.parties : [])].sort((a, b) => {
-          const dateA = a.date || (a.createdAt ? a.createdAt.slice(0, 10) : '');
-          const dateB = b.date || (b.createdAt ? b.createdAt.slice(0, 10) : '');
-          if (dateB !== dateA) return dateB.localeCompare(dateA);
-          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          if (timeB !== timeA) return timeB - timeA;
-          return (b.id || '').localeCompare(a.id || '');
-        });
+        const finalParties: PartySplit[] = sortPartiesForUi(
+          Array.isArray(data.parties) ? data.parties : []
+        );
         const prevLocal = loadSettings();
         const finalSettings = data.settings
           ? {
