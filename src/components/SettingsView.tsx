@@ -48,6 +48,7 @@ import {
   getStoredOwnerToken,
   getSheetsHeaders,
 } from '../utils/api';
+import { triggerHaptic } from '../utils/haptic';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ConfirmRestoreModal, RestorePayloadPreview } from './ConfirmRestoreModal';
 import {
@@ -260,6 +261,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [restorePreview, setRestorePreview] = useState<RestorePayloadPreview | null>(null);
   const [isRestoreConfirmOpen, setIsRestoreConfirmOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+
+  // Sticky Glass sentinel observer for the 4 Settings tabs against #main-scroll-container
+  const tabsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [isTabsSticky, setIsTabsSticky] = useState(false);
+
+  useEffect(() => {
+    const sentinel = tabsSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+
+    const scrollRoot = document.getElementById('main-scroll-container');
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsTabsSticky(!entry.isIntersecting);
+      },
+      {
+        root: scrollRoot,
+        threshold: 0,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
     setMessage({ text, type });
@@ -618,7 +642,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [formData.bankId, formData.accountNumber, formData.accountName, formData.vietQrTemplate]);
 
   return (
-    <div className={`w-full max-w-5xl mx-auto space-y-4 ${isDirty ? 'pb-20 sm:pb-16' : 'pb-2 sm:pb-4'} animate-in fade-in duration-150`}>
+    <div className={`w-full max-w-5xl mx-auto space-y-4 ${isDirty ? 'pb-20 sm:pb-16' : 'pb-2 sm:pb-4'}`}>
       {/* 1. SINGLE HEADER BAR (Clean, no clutter) */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-xs flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -680,59 +704,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* 2. NAVIGATION TABS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('BANK')}
-          className={`py-2.5 px-3.5 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
-            activeTab === 'BANK'
-              ? 'bg-white text-emerald-700 border-emerald-300 shadow-xs'
-              : 'bg-slate-50 hover:bg-white text-slate-600 border-slate-200/80'
-          }`}
-        >
-          <CreditCard className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Ngân Hàng &amp; QR</span>
-        </button>
+      {/* Sentinel 1px để nhận diện trạng thái dính (Sticky Glass) cho 4 menu Cài đặt */}
+      <div ref={tabsSentinelRef} className="h-px w-full pointer-events-none -mb-3 sm:-mb-4" aria-hidden="true" />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('SECURITY')}
-          className={`py-2.5 px-3.5 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
-            activeTab === 'SECURITY'
-              ? 'bg-white text-emerald-700 border-emerald-300 shadow-xs'
-              : 'bg-slate-50 hover:bg-white text-slate-600 border-slate-200/80'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Bảo Mật &amp; Khóa Sổ</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('TEXTS')}
-          className={`py-2.5 px-3.5 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
-            activeTab === 'TEXTS'
-              ? 'bg-white text-emerald-700 border-emerald-300 shadow-xs'
-              : 'bg-slate-50 hover:bg-white text-slate-600 border-slate-200/80'
-          }`}
-        >
-          <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Thương Hiệu &amp; Mẫu Tin</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('CLOUD')}
-          className={`py-2.5 px-3.5 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
-            activeTab === 'CLOUD'
-              ? 'bg-white text-emerald-700 border-emerald-300 shadow-xs'
-              : 'bg-slate-50 hover:bg-white text-slate-600 border-slate-200/80'
-          }`}
-        >
-          <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Đồng Bộ &amp; Dữ Liệu</span>
-        </button>
+      {/* 2. STICKY GLASS NAVIGATION TABS (4 MENU) */}
+      <div
+        className={`sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 sm:py-2.5 transition-all duration-200 ${
+          isTabsSticky
+            ? 'bg-slate-100/90 backdrop-blur-xl shadow-sm border-b border-slate-200/80'
+            : 'bg-transparent border-b border-slate-200/70'
+        }`}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 p-1 bg-slate-200/70 sm:bg-slate-100/90 rounded-2xl border border-slate-200/80">
+          {(
+            [
+              { id: 'BANK', label: 'Ngân Hàng & QR', Icon: CreditCard },
+              { id: 'SECURITY', label: 'Bảo Mật & Khóa Sổ', Icon: ShieldCheck },
+              { id: 'TEXTS', label: 'Thương Hiệu & Mẫu Tin', Icon: MessageSquare },
+              { id: 'CLOUD', label: 'Đồng Bộ & Dữ Liệu', Icon: Cloud },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveTab(id);
+                }}
+                className={`relative py-2 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'text-emerald-700'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="settings-tab-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-xl shadow-xs border border-emerald-200/80"
+                  />
+                )}
+                <Icon
+                  className={`relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                    isActive ? 'text-emerald-600' : 'text-slate-500'
+                  }`}
+                />
+                <span className="relative z-10 truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 3. TAB CONTENT PANELS */}

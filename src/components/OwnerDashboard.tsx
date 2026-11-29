@@ -180,7 +180,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [activeTab]);
+  }, []);
 
   const toggleRevealPin = (e: React.MouseEvent, debtorId: string) => {
     e.stopPropagation();
@@ -888,93 +888,499 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         </motion.button>
       </div>
 
-      {/* BỐ CỤC MỚI LẠ 2: THANH CHUYỂN TAB CHÍNH + THANH TÌM KIẾM & BỘ LỌC BÁM DÍNH (STICKY GLASS TOOLBAR) */}
-      <div className="flex items-center justify-between gap-3">
-        {/* Tabs Chính: Sliding spring pill (layoutId) */}
-        <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              setActiveTab('DEBTORS');
-            }}
-            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'DEBTORS'
-                ? 'text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-            }`}
-          >
-            {activeTab === 'DEBTORS' && (
-              <motion.span
-                layoutId="owner-main-tab-pill"
-                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
-              />
-            )}
-            <Users className="relative z-10 w-3.5 h-3.5 shrink-0" />
-            <span className="relative z-10">Người Nợ</span>
-            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'DEBTORS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-              {debtors.length}
-            </span>
-          </button>
+      {/* Sentinel 1px để nhận diện trạng thái dính (Sticky Glass) cho cả 3 Menu + Bộ lọc */}
+      <div ref={toolbarSentinelRef} className="h-px w-full pointer-events-none -mb-3 sm:-mb-4" aria-hidden="true" />
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              setActiveTab('TRANSACTIONS');
-            }}
-            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'TRANSACTIONS'
-                ? 'text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-            }`}
-          >
-            {activeTab === 'TRANSACTIONS' && (
-              <motion.span
-                layoutId="owner-main-tab-pill"
-                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
-              />
-            )}
-            <Calendar className="relative z-10 w-3.5 h-3.5 shrink-0" />
-            <span className="relative z-10">Giao Dịch</span>
-            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'TRANSACTIONS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-              {transactions.length}
-            </span>
-          </button>
+      {/* BỐ CỤC MỚI LẠ 2: THANH CHUYỂN TAB CHÍNH + TÌM KIẾM & BỘ LỌC BÁM DÍNH (UNIFIED STICKY GLASS TOOLBAR) */}
+      <div
+        className={`sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 sm:py-2.5 space-y-2 transition-all duration-200 ${
+          isToolbarSticky
+            ? 'bg-slate-100/88 backdrop-blur-xl shadow-sm border-b border-slate-200/80'
+            : 'bg-transparent border-b border-slate-200/70'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          {/* Tabs Chính (Luôn bám dính ở cả 3 tab): Sliding spring pill (layoutId) */}
+          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 p-1 bg-slate-200/70 sm:bg-slate-100/90 rounded-2xl border border-slate-200/80 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveTab('DEBTORS');
+              }}
+              className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'DEBTORS'
+                  ? 'text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+            >
+              {activeTab === 'DEBTORS' && (
+                <motion.span
+                  layoutId="owner-main-tab-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+                />
+              )}
+              <Users className="relative z-10 w-3.5 h-3.5 shrink-0" />
+              <span className="relative z-10">Người Nợ</span>
+              <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'DEBTORS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {debtors.length}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              setActiveTab('PARTIES');
-            }}
-            className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'PARTIES'
-                ? 'text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-            }`}
-          >
-            {activeTab === 'PARTIES' && (
-              <motion.span
-                layoutId="owner-main-tab-pill"
-                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
-              />
-            )}
-            <PartyPopper className="relative z-10 w-3.5 h-3.5 shrink-0" />
-            <span className="relative z-10">Cuộc Vui</span>
-            <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'PARTIES' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
-              {parties.length}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveTab('TRANSACTIONS');
+              }}
+              className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'TRANSACTIONS'
+                  ? 'text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+            >
+              {activeTab === 'TRANSACTIONS' && (
+                <motion.span
+                  layoutId="owner-main-tab-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+                />
+              )}
+              <Calendar className="relative z-10 w-3.5 h-3.5 shrink-0" />
+              <span className="relative z-10">Giao Dịch</span>
+              <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'TRANSACTIONS' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {transactions.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveTab('PARTIES');
+              }}
+              className={`relative flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'PARTIES'
+                  ? 'text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+            >
+              {activeTab === 'PARTIES' && (
+                <motion.span
+                  layoutId="owner-main-tab-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/60"
+                />
+              )}
+              <PartyPopper className="relative z-10 w-3.5 h-3.5 shrink-0" />
+              <span className="relative z-10">Cuộc Vui</span>
+              <span className={`relative z-10 text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${activeTab === 'PARTIES' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {parties.length}
+              </span>
+            </button>
+          </div>
+
+          {/* Công cụ Tab Người Nợ: Tìm kiếm + Chuyển bố cục (sm+) + Sắp xếp trên 1 hàng gọn */}
+          {activeTab === 'DEBTORS' && (
+            <div className="flex items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
+              {/* Thanh Tìm Kiếm */}
+              <div className="relative flex-1 min-w-0 lg:w-52">
+                <input
+                  type="text"
+                  placeholder="Tìm tên người nợ..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white/95 border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 placeholder-slate-400 shadow-2xs transition-all"
+                />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              {/* ViewMode Switcher: hidden on mobile (<640px), TABLE hidden on tablet (<1024px) */}
+              <div className="hidden sm:flex items-center p-1 bg-slate-200/70 rounded-xl border border-slate-200/80 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setViewMode('GRID');
+                  }}
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    effectiveViewMode === 'GRID'
+                      ? 'text-slate-900'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Xem dạng Thẻ Bento"
+                >
+                  {effectiveViewMode === 'GRID' && (
+                    <motion.span
+                      layoutId="owner-viewmode-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                    />
+                  )}
+                  <LayoutGrid className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">Thẻ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setViewMode('LIST');
+                  }}
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    effectiveViewMode === 'LIST'
+                      ? 'text-slate-900'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Xem dạng Danh sách"
+                >
+                  {effectiveViewMode === 'LIST' && (
+                    <motion.span
+                      layoutId="owner-viewmode-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                    />
+                  )}
+                  <List className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">Danh sách</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setViewMode('TABLE');
+                  }}
+                  className={`relative hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    effectiveViewMode === 'TABLE'
+                      ? 'text-slate-900'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Xem dạng Bảng (Desktop)"
+                >
+                  {effectiveViewMode === 'TABLE' && (
+                    <motion.span
+                      layoutId="owner-viewmode-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                    />
+                  )}
+                  <TableIcon className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">Bảng</span>
+                </button>
+              </div>
+
+              {/* Sắp Xếp */}
+              <div className="relative shrink-0 max-w-[138px] sm:max-w-none">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="w-full appearance-none bg-white/95 border border-slate-300/90 text-slate-700 text-xs font-semibold py-1.5 pl-2.5 pr-6 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs truncate"
+                >
+                  <option value="BALANCE_DESC">Dư nợ cao nhất</option>
+                  <option value="BALANCE_ASC">Dư nợ thấp nhất</option>
+                  <option value="NAME">Tên A-Z</option>
+                  <option value="RECENT">Giao dịch gần nhất</option>
+                </select>
+                <ArrowUpDown className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          )}
+
+          {/* Công cụ Tab Giao Dịch (Hàng tìm kiếm & chọn người nợ nằm ngay bên phải ở Desktop) */}
+          {activeTab === 'TRANSACTIONS' && (
+            <div className="flex items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
+              <div className="relative flex-1 min-w-0 lg:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={txSearchTerm}
+                  onChange={(e) => {
+                    setTxSearchTerm(e.target.value);
+                    setTxVisibleLimit(30);
+                  }}
+                  placeholder="Tìm người, ghi chú, số tiền..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white/95 border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-900 placeholder:text-slate-400 shadow-2xs"
+                />
+                {txSearchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setTxSearchTerm('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={txDebtorFilter}
+                onChange={(e) => {
+                  setTxDebtorFilter(e.target.value);
+                  setTxVisibleLimit(30);
+                }}
+                className="max-w-[138px] sm:max-w-[190px] shrink-0 px-2.5 py-1.5 text-xs bg-white/95 border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-700 font-semibold cursor-pointer shadow-2xs truncate"
+              >
+                <option value="ALL">Tất cả ({debtors.length})</option>
+                {debtors.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
+
+        {/* Hàng Bộ lọc trạng thái cho Tab Người Nợ */}
+        {activeTab === 'DEBTORS' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none text-xs">
+            <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 pl-0.5 shrink-0">
+              <Filter className="w-3 h-3" />
+              Lọc:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setDebtorStatusFilter('ALL');
+              }}
+              className={`relative px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                debtorStatusFilter === 'ALL'
+                  ? 'text-white'
+                  : 'bg-white/90 text-slate-600 hover:bg-slate-200/80 border border-slate-200/70'
+              }`}
+            >
+              {debtorStatusFilter === 'ALL' && (
+                <motion.span
+                  layoutId="owner-status-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
+                />
+              )}
+              <span className="relative z-10">Tất cả ({debtors.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setDebtorStatusFilter('RECEIVABLE');
+              }}
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                debtorStatusFilter === 'RECEIVABLE'
+                  ? 'text-white'
+                  : 'bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
+              }`}
+            >
+              {debtorStatusFilter === 'RECEIVABLE' && (
+                <motion.span
+                  layoutId="owner-status-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
+                />
+              )}
+              <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+              <span className="relative z-10">Nợ tôi ({receivableDebtors.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setDebtorStatusFilter('PAYABLE');
+              }}
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                debtorStatusFilter === 'PAYABLE'
+                  ? 'text-white'
+                  : 'bg-rose-50/90 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
+              }`}
+            >
+              {debtorStatusFilter === 'PAYABLE' && (
+                <motion.span
+                  layoutId="owner-status-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-rose-600 rounded-xl shadow-2xs"
+                />
+              )}
+              <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+              <span className="relative z-10">Tôi nợ họ ({payableDebtors.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setDebtorStatusFilter('SETTLED');
+              }}
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                debtorStatusFilter === 'SETTLED'
+                  ? 'text-white'
+                  : 'bg-white/90 text-slate-700 hover:bg-slate-200/80 border border-slate-200/70'
+              }`}
+            >
+              {debtorStatusFilter === 'SETTLED' && (
+                <motion.span
+                  layoutId="owner-status-filter-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 bg-slate-700 rounded-xl shadow-2xs"
+                />
+              )}
+              <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
+              <span className="relative z-10">Đã hết nợ ({settledDebtors.length})</span>
+            </button>
+          </div>
+        )}
+
+        {/* Hàng Bộ lọc loại giao dịch & sắp xếp cho Tab Giao Dịch */}
+        {activeTab === 'TRANSACTIONS' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => {
+                  setTxTypeFilter('ALL');
+                  setTxVisibleLimit(30);
+                }}
+                className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  txTypeFilter === 'ALL'
+                    ? 'text-white'
+                    : 'bg-white/90 text-slate-600 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {txTypeFilter === 'ALL' && (
+                  <motion.span
+                    layoutId="owner-tx-type-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                  />
+                )}
+                <span className="relative z-10">Tất cả</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTxTypeFilter('ADD');
+                  setTxVisibleLimit(30);
+                }}
+                className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  txTypeFilter === 'ADD'
+                    ? 'text-white'
+                    : 'bg-white/90 text-rose-700 border border-rose-200 hover:bg-rose-50'
+                }`}
+              >
+                {txTypeFilter === 'ADD' && (
+                  <motion.span
+                    layoutId="owner-tx-type-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-rose-600 rounded-lg shadow-2xs"
+                  />
+                )}
+                <ArrowUpRight className="relative z-10 w-3 h-3" />
+                <span className="relative z-10">Ghi nợ (+)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTxTypeFilter('SUB');
+                  setTxVisibleLimit(30);
+                }}
+                className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  txTypeFilter === 'SUB'
+                    ? 'text-white'
+                    : 'bg-white/90 text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
+                }`}
+              >
+                {txTypeFilter === 'SUB' && (
+                  <motion.span
+                    layoutId="owner-tx-type-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
+                  />
+                )}
+                <ArrowDownLeft className="relative z-10 w-3 h-3" />
+                <span className="relative z-10">Đã trả (-)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTxTypeFilter('SPLIT');
+                  setTxVisibleLimit(30);
+                }}
+                className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  txTypeFilter === 'SPLIT'
+                    ? 'text-white'
+                    : 'bg-white/90 text-amber-800 border border-amber-200 hover:bg-amber-50'
+                }`}
+              >
+                {txTypeFilter === 'SPLIT' && (
+                  <motion.span
+                    layoutId="owner-tx-type-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-amber-600 rounded-lg shadow-2xs"
+                  />
+                )}
+                <Users className="relative z-10 w-3 h-3" />
+                <span className="relative z-10">Chia cuộc vui</span>
+              </button>
+
+              {txDebtorFilter === 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setGroupPartySplits(!groupPartySplits)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    groupPartySplits
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs font-bold'
+                      : 'bg-white/90 text-slate-500 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title="Gộp các giao dịch chia tiền cùng một đợt thành 1 thẻ duy nhất"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-600" />
+                  <span>Gộp chia bill: {groupPartySplits ? 'Bật' : 'Tắt'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <select
+                value={txDateRangeFilter}
+                onChange={(e) => {
+                  setTxDateRangeFilter(e.target.value as any);
+                  setTxVisibleLimit(30);
+                }}
+                className="px-2 py-1 text-xs bg-white/95 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-700 font-medium cursor-pointer"
+              >
+                <option value="ALL">Toàn thời gian</option>
+                <option value="THIS_MONTH">Tháng này</option>
+                <option value="LAST_MONTH">Tháng trước</option>
+              </select>
+
+              <select
+                value={txSortBy}
+                onChange={(e) => {
+                  setTxSortBy(e.target.value as any);
+                  setTxVisibleLimit(30);
+                }}
+                className="px-2 py-1 text-xs bg-white/95 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-700 font-medium cursor-pointer"
+              >
+                <option value="DATE_DESC">Mới nhất trước</option>
+                <option value="DATE_ASC">Cũ nhất trước</option>
+                <option value="AMOUNT_DESC">Số tiền lớn nhất</option>
+                <option value="AMOUNT_ASC">Số tiền nhỏ nhất</option>
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* --- TAB CONTENT WITH ANIMATE PRESENCE --- */}
       <AnimatePresence mode="wait">
-        {/* --- TAB 1: DANH BẠ CON NỢ (STICKY GLASS TOOLBAR + THẺ / DANH SÁCH / BẢNG) --- */}
+        {/* --- TAB 1: DANH BẠ CON NỢ --- */}
         {activeTab === 'DEBTORS' && (
           <motion.div
             key="tab-debtors"
@@ -984,227 +1390,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="space-y-4"
           >
-            {/* Sentinel 1px để nhận diện trạng thái dính (Sticky Glass) */}
-            <div ref={toolbarSentinelRef} className="h-px w-full pointer-events-none -mb-3" aria-hidden="true" />
-
-            {/* Sticky Glass Search + Sort + ViewMode + Status Filter Toolbar */}
-            <div
-              className={`sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2.5 space-y-2.5 transition-all duration-200 ${
-                isToolbarSticky
-                  ? 'bg-slate-100/88 backdrop-blur-xl shadow-sm border-b border-slate-200/80'
-                  : 'bg-transparent border-b border-slate-200/70'
-              }`}
-            >
-              {/* Row 1: Search, Sort & Viewport-Strict ViewMode Switcher */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                {/* Thanh Tìm Kiếm */}
-                <div className="relative flex-1 sm:max-w-xs">
-                  <input
-                    type="text"
-                    placeholder="Tìm tên người nợ..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-8 pr-7 py-1.5 text-xs bg-white/95 border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 placeholder-slate-400 shadow-2xs transition-all"
-                  />
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  {searchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchTerm('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Sắp xếp & Chuyển đổi bố cục (Ẩn trên Mobile vì mobile chỉ dùng Thẻ; Ẩn Bảng trên Tablet) */}
-                <div className="flex items-center gap-2">
-                  {/* ViewMode Switcher: hidden on mobile (<640px), TABLE hidden on tablet (<1024px) */}
-                  <div className="hidden sm:flex items-center p-1 bg-slate-200/70 rounded-xl border border-slate-200/80 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setViewMode('GRID');
-                      }}
-                      className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        effectiveViewMode === 'GRID'
-                          ? 'text-slate-900'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                      title="Xem dạng Thẻ Bento"
-                    >
-                      {effectiveViewMode === 'GRID' && (
-                        <motion.span
-                          layoutId="owner-viewmode-pill"
-                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
-                        />
-                      )}
-                      <LayoutGrid className="relative z-10 w-3.5 h-3.5" />
-                      <span className="relative z-10">Thẻ</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setViewMode('LIST');
-                      }}
-                      className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        effectiveViewMode === 'LIST'
-                          ? 'text-slate-900'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                      title="Xem dạng Danh sách"
-                    >
-                      {effectiveViewMode === 'LIST' && (
-                        <motion.span
-                          layoutId="owner-viewmode-pill"
-                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
-                        />
-                      )}
-                      <List className="relative z-10 w-3.5 h-3.5" />
-                      <span className="relative z-10">Danh sách</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setViewMode('TABLE');
-                      }}
-                      className={`relative hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        effectiveViewMode === 'TABLE'
-                          ? 'text-slate-900'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                      title="Xem dạng Bảng (Desktop)"
-                    >
-                      {effectiveViewMode === 'TABLE' && (
-                        <motion.span
-                          layoutId="owner-viewmode-pill"
-                          transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                          className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
-                        />
-                      )}
-                      <TableIcon className="relative z-10 w-3.5 h-3.5" />
-                      <span className="relative z-10">Bảng</span>
-                    </button>
-                  </div>
-
-                  {/* Sắp Xếp */}
-                  <div className="relative flex-1 sm:flex-initial">
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as any)}
-                      className="w-full sm:w-auto appearance-none bg-white/95 border border-slate-300/90 text-slate-700 text-xs font-semibold py-1.5 pl-2.5 pr-7 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
-                    >
-                      <option value="BALANCE_DESC">Dư nợ cao nhất</option>
-                      <option value="BALANCE_ASC">Dư nợ thấp nhất</option>
-                      <option value="NAME">Tên A-Z</option>
-                      <option value="RECENT">Giao dịch gần nhất</option>
-                    </select>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Row 2: Filter Pills for Quick Status Selection */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none text-xs">
-                <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 pl-0.5 shrink-0">
-                  <Filter className="w-3 h-3" />
-                  Lọc:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setDebtorStatusFilter('ALL');
-                  }}
-                  className={`relative px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    debtorStatusFilter === 'ALL'
-                      ? 'text-white'
-                      : 'bg-white/90 text-slate-600 hover:bg-slate-200/80 border border-slate-200/70'
-                  }`}
-                >
-                  {debtorStatusFilter === 'ALL' && (
-                    <motion.span
-                      layoutId="owner-status-filter-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                      className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
-                    />
-                  )}
-                  <span className="relative z-10">Tất cả ({debtors.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setDebtorStatusFilter('RECEIVABLE');
-                  }}
-                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    debtorStatusFilter === 'RECEIVABLE'
-                      ? 'text-white'
-                      : 'bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
-                  }`}
-                >
-                  {debtorStatusFilter === 'RECEIVABLE' && (
-                    <motion.span
-                      layoutId="owner-status-filter-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                      className="absolute inset-0 bg-emerald-600 rounded-xl shadow-2xs"
-                    />
-                  )}
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
-                  <span className="relative z-10">Nợ tôi ({receivableDebtors.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setDebtorStatusFilter('PAYABLE');
-                  }}
-                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    debtorStatusFilter === 'PAYABLE'
-                      ? 'text-white'
-                      : 'bg-rose-50/90 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
-                  }`}
-                >
-                  {debtorStatusFilter === 'PAYABLE' && (
-                    <motion.span
-                      layoutId="owner-status-filter-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                      className="absolute inset-0 bg-rose-600 rounded-xl shadow-2xs"
-                    />
-                  )}
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
-                  <span className="relative z-10">Tôi nợ họ ({payableDebtors.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setDebtorStatusFilter('SETTLED');
-                  }}
-                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    debtorStatusFilter === 'SETTLED'
-                      ? 'text-white'
-                      : 'bg-white/90 text-slate-700 hover:bg-slate-200/80 border border-slate-200/70'
-                  }`}
-                >
-                  {debtorStatusFilter === 'SETTLED' && (
-                    <motion.span
-                      layoutId="owner-status-filter-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                      className="absolute inset-0 bg-slate-700 rounded-xl shadow-2xs"
-                    />
-                  )}
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-current"></span>
-                  <span className="relative z-10">Đã hết nợ ({settledDebtors.length})</span>
-                </button>
-              </div>
-            </div>
 
           {sortedDebtors.length === 0 ? (
             debtors.length === 0 ? (
@@ -1894,7 +2079,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="bg-white rounded-2xl border border-slate-200 overflow-x-clip shadow-2xs space-y-0"
+            className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs space-y-0"
           >
             {/* Tab Header & Quick Action */}
             <div className="p-3.5 sm:p-4 border-b border-slate-100 rounded-t-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-50 via-white to-slate-50">
@@ -1923,192 +2108,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </div>
             </div>
 
-            {/* Sticky Glass Filter & Search Toolbar */}
-            <div className="sticky top-0 z-20 p-3 sm:p-4 border-b border-slate-200/80 bg-slate-50/90 backdrop-blur-xl shadow-2xs space-y-2.5">
-              {/* Row 1: Search & Debtor Dropdown */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <div className="sm:col-span-7 relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={txSearchTerm}
-                    onChange={(e) => {
-                      setTxSearchTerm(e.target.value);
-                      setTxVisibleLimit(30);
-                    }}
-                    placeholder="Tìm theo người nợ, ghi chú, số tiền, ngày..."
-                    className="w-full pl-9 pr-8 py-1.5 sm:py-2 text-xs bg-white/95 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-900 placeholder:text-slate-400"
-                  />
-                  {txSearchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setTxSearchTerm('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="sm:col-span-5 flex items-center gap-2">
-                  <select
-                    value={txDebtorFilter}
-                    onChange={(e) => {
-                      setTxDebtorFilter(e.target.value);
-                      setTxVisibleLimit(30);
-                    }}
-                    className="w-full px-3 py-1.5 sm:py-2 text-xs bg-white/95 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-700 font-medium cursor-pointer"
-                  >
-                    <option value="ALL">Tất cả người nợ ({debtors.length})</option>
-                    {debtors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Row 2: Type Filter Pills & Date/Sort Selectors */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTxTypeFilter('ALL');
-                      setTxVisibleLimit(30);
-                    }}
-                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      txTypeFilter === 'ALL'
-                        ? 'text-white'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {txTypeFilter === 'ALL' && (
-                      <motion.span
-                        layoutId="owner-tx-type-pill"
-                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
-                      />
-                    )}
-                    <span className="relative z-10">Tất cả</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTxTypeFilter('ADD');
-                      setTxVisibleLimit(30);
-                    }}
-                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                      txTypeFilter === 'ADD'
-                        ? 'text-white'
-                        : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'
-                    }`}
-                  >
-                    {txTypeFilter === 'ADD' && (
-                      <motion.span
-                        layoutId="owner-tx-type-pill"
-                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 bg-rose-600 rounded-lg shadow-2xs"
-                      />
-                    )}
-                    <ArrowUpRight className="relative z-10 w-3 h-3" />
-                    <span className="relative z-10">Ghi nợ (+)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTxTypeFilter('SUB');
-                      setTxVisibleLimit(30);
-                    }}
-                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                      txTypeFilter === 'SUB'
-                        ? 'text-white'
-                        : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
-                    }`}
-                  >
-                    {txTypeFilter === 'SUB' && (
-                      <motion.span
-                        layoutId="owner-tx-type-pill"
-                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 bg-emerald-600 rounded-lg shadow-2xs"
-                      />
-                    )}
-                    <ArrowDownLeft className="relative z-10 w-3 h-3" />
-                    <span className="relative z-10">Đã trả (-)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTxTypeFilter('SPLIT');
-                      setTxVisibleLimit(30);
-                    }}
-                    className={`relative px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                      txTypeFilter === 'SPLIT'
-                        ? 'text-white'
-                        : 'bg-white text-amber-800 border border-amber-200 hover:bg-amber-50'
-                    }`}
-                  >
-                    {txTypeFilter === 'SPLIT' && (
-                      <motion.span
-                        layoutId="owner-tx-type-pill"
-                        transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 bg-amber-600 rounded-lg shadow-2xs"
-                      />
-                    )}
-                    <Users className="relative z-10 w-3 h-3" />
-                    <span className="relative z-10">Chia cuộc vui</span>
-                  </button>
-
-                  {txDebtorFilter === 'ALL' && (
-                    <button
-                      type="button"
-                      onClick={() => setGroupPartySplits(!groupPartySplits)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                        groupPartySplits
-                          ? 'bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs font-bold'
-                          : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100'
-                      }`}
-                      title="Gộp các giao dịch chia tiền cùng một đợt thành 1 thẻ duy nhất"
-                    >
-                      <Sparkles className="w-3 h-3 text-amber-600" />
-                      <span>Gộp chia bill: {groupPartySplits ? 'Bật' : 'Tắt'}</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={txDateRangeFilter}
-                    onChange={(e) => {
-                      setTxDateRangeFilter(e.target.value as any);
-                      setTxVisibleLimit(30);
-                    }}
-                    className="px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-700 font-medium cursor-pointer"
-                  >
-                    <option value="ALL">Toàn thời gian</option>
-                    <option value="THIS_MONTH">Tháng này</option>
-                    <option value="LAST_MONTH">Tháng trước</option>
-                  </select>
-
-                  <select
-                    value={txSortBy}
-                    onChange={(e) => {
-                      setTxSortBy(e.target.value as any);
-                      setTxVisibleLimit(30);
-                    }}
-                    className="px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-700 font-medium cursor-pointer"
-                  >
-                    <option value="DATE_DESC">Mới nhất trước</option>
-                    <option value="DATE_ASC">Cũ nhất trước</option>
-                    <option value="AMOUNT_DESC">Số tiền lớn nhất</option>
-                    <option value="AMOUNT_ASC">Số tiền nhỏ nhất</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Statistics Pill Bar (scrolls naturally beneath sticky search/filter toolbar) */}
+            {/* Statistics Pill Bar */}
             <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/40">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="bg-white p-2 rounded-xl border border-slate-200/80">

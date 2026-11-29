@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ClipboardList,
@@ -283,6 +283,29 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [expandAllDetails, setExpandAllDetails] = useState(false);
   const [visibleCount, setVisibleCount] = useState<number>(50);
+
+  // Sticky Glass Toolbar sentinel observer against #main-scroll-container
+  const toolbarSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [isToolbarSticky, setIsToolbarSticky] = useState(false);
+
+  useEffect(() => {
+    const sentinel = toolbarSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+
+    const scrollRoot = document.getElementById('main-scroll-container');
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsToolbarSticky(!entry.isIntersecting);
+      },
+      {
+        root: scrollRoot,
+        threshold: 0,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   const toggleDetails = (id: string) => {
     triggerHaptic('selection');
@@ -870,7 +893,7 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
   );
 
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-4 pb-6 animate-in fade-in duration-150">
+    <div className="w-full max-w-5xl mx-auto space-y-4 pb-6">
       {/* 1. HEADER & ACTION BAR */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -1085,17 +1108,26 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
         </div>
       )}
 
-      {/* 3. SEARCH & SEGMENTED FILTERS */}
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-          <div className="relative flex-1">
+      {/* Sentinel 1px để nhận diện trạng thái dính (Sticky Glass) cho thanh tìm kiếm & bộ lọc */}
+      <div ref={toolbarSentinelRef} className="h-px w-full pointer-events-none -mb-3 sm:-mb-4" aria-hidden="true" />
+
+      {/* 3. STICKY GLASS SEARCH & SEGMENTED FILTERS */}
+      <div
+        className={`sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 sm:py-2.5 space-y-2 transition-all duration-200 ${
+          isToolbarSticky
+            ? 'bg-slate-100/90 backdrop-blur-xl shadow-sm border-b border-slate-200/80'
+            : 'bg-transparent border-b border-slate-200/70'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo tên người nợ, người thao tác, số tiền, mã GD, thiết bị..."
-              className="w-full h-10 pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+              placeholder="Tìm tên người nợ, người thao tác, số tiền, mã GD..."
+              className="w-full h-9 sm:h-10 pl-9 pr-8 bg-white/95 border border-slate-300/90 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 shadow-2xs focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
             />
             {searchQuery && (
               <button
@@ -1109,7 +1141,7 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
             )}
           </div>
 
-          <div className="flex items-center p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 shrink-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center p-1 bg-slate-200/70 sm:bg-slate-100/90 rounded-xl border border-slate-200/80 shrink-0 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: 'ALL', label: 'Tất cả' },
@@ -1117,28 +1149,36 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
                 { id: '7_DAYS', label: '7 ngày' },
                 { id: '30_DAYS', label: '30 ngày' },
               ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setDateFilter(opt.id);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  dateFilter === opt.id
-                    ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ).map((opt) => {
+              const isActive = dateFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDateFilter(opt.id);
+                  }}
+                  className={`relative px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex-1 sm:flex-initial text-center ${
+                    isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="audit-date-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {/* Category Filter Tabs (Clean typography, unboxed inline tabular count) */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 sm:bg-slate-100/90 rounded-xl border border-slate-200/80 overflow-x-auto no-scrollbar">
           {filterChips.map((chip) => {
             const isActive = filterActionGroup === chip.id;
             return (
@@ -1149,17 +1189,24 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
                   triggerHaptic('selection');
                   setFilterActionGroup(chip.id);
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
+                    ? 'text-slate-900'
                     : chip.id === 'ERRORS' && chip.count > 0
                     ? 'text-rose-700 hover:bg-rose-50/80'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
-                <span>{chip.label}</span>
+                {isActive && (
+                  <motion.span
+                    layoutId="audit-category-pill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-lg shadow-2xs border border-slate-200/60"
+                  />
+                )}
+                <span className="relative z-10">{chip.label}</span>
                 <span
-                  className={`font-mono tabular-nums text-[11px] ${
+                  className={`relative z-10 font-mono tabular-nums text-[11px] ${
                     isActive
                       ? chip.id === 'ERRORS'
                         ? 'text-rose-600'
