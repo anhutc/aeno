@@ -100,3 +100,14 @@ input::-ms-clear {
     animation: none;
   }
 }
+
+.mobile-fab-offset {
+  bottom: calc(4.5rem + max(env(safe-area-inset-bottom, 0px), 6px));
+}
+
+@media (max-width: 639px) {
+  .mobile-above-bottom-nav {
+    bottom: calc(4.5rem + max(env(safe-area-inset-bottom, 0px), 6px));
+  }
+}
+

@@ -1313,7 +1313,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 35, scale: 0.98 }}
             transition={{ type: 'spring', damping: 28, stiffness: 400 }}
-            className="fixed bottom-20 sm:bottom-6 inset-x-0 z-50 flex justify-center px-3 sm:px-6 pointer-events-none"
+            className="fixed bottom-20 mobile-above-bottom-nav sm:bottom-6 inset-x-0 z-50 flex justify-center px-3 sm:px-6 pointer-events-none"
           >
             <div className="pointer-events-auto bg-white/95 text-slate-800 backdrop-blur-xl border border-emerald-500/25 shadow-[0_12px_40px_rgba(16,185,129,0.18),0_4px_16px_rgba(0,0,0,0.08)] rounded-2xl sm:rounded-full px-3.5 sm:px-5 py-2.5 sm:py-3 max-w-lg w-full flex items-center justify-between gap-3 ring-1 ring-emerald-500/15">
               {/* Bên trái: Trạng thái & thông báo nhẹ nhàng */}

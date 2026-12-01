@@ -578,7 +578,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   }, [allDisplayItems, txVisibleLimit]);
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div className="space-y-5 sm:space-y-6 pb-20 sm:pb-0">
 
       {/* BỐ CỤC MỚI LẠ 1: BẢNG ĐIỀU KHIỂN TÀI CHÍNH BENTO BẤT ĐỐI XỨNG (EXECUTIVE BENTO COCKPIT - BRIGHT LIGHT THEME) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -2518,7 +2518,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       />
 
       {/* Floating Action Button (FAB) on Mobile for instant transaction logging */}
-      <div className="fixed bottom-20 right-4 sm:hidden z-30 pointer-events-auto">
+      <div className="fixed mobile-fab-offset right-4 sm:hidden z-[35] pointer-events-auto">
         <motion.button
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -2544,7 +2544,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 z-50 pointer-events-none"
+            className="fixed bottom-20 mobile-above-bottom-nav sm:bottom-6 right-4 sm:right-6 z-50 pointer-events-none"
           >
             <div
               className={`px-4 py-3 rounded-2xl shadow-xl border text-sm font-semibold flex items-center gap-2.5 ${
