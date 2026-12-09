@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'button' | 'card' | 'settings' | 'inline';
@@ -25,6 +26,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [, setJustInstalled] = useState(false);
+  useModalScrollLock(showGuideModal);
 
   // If already installed and running standalone:
   if (isInstalled) {
@@ -158,7 +160,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <AnimatePresence>
             {showGuideModal && (
               <div
-                className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto overscroll-contain"
+                className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
                 onClick={() => setShowGuideModal(false)}
               >
                 <motion.div
@@ -187,7 +189,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   </div>
 
                   {/* Phần thân có thể cuộn trượt nếu màn hình nhỏ */}
-                  <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 overscroll-contain">
+                  <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 min-h-0 overscroll-contain [-webkit-overflow-scrolling:touch]">
                     {/* Xem trước biểu tượng ứng dụng */}
                     <div className="flex items-center gap-3.5 p-3.5 bg-gradient-to-r from-emerald-50/90 to-teal-50/60 rounded-2xl border border-emerald-100">
                       <img

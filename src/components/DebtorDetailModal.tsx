@@ -11,7 +11,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import {
   X,
   Plus,
@@ -52,6 +52,7 @@ import { ConfirmDeleteDebtorModal } from './ConfirmDeleteDebtorModal';
 import { EditTransactionModal } from './EditTransactionModal';
 import { ShareDebtorImageModal } from './ShareDebtorImageModal';
 import { TransactionRow } from './TransactionRow';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface DebtorDetailModalProps {
   debtor: Debtor | null;
@@ -96,6 +97,8 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
   const [visibleLimit, setVisibleLimit] = useState<number>(25);
   const [copiedPin, setCopiedPin] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const dragControls = useDragControls();
+  useModalScrollLock(Boolean(debtor));
 
   const currentBalance = debtor ? getDebtorBalance(debtor.id, transactions) : 0;
 
@@ -255,13 +258,15 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                     onClose();
                   }
                 }}
-                className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto overflow-x-hidden overscroll-contain"
+                className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
               >
                 <motion.div
                   id="debtor-detail-modal-card"
                   drag="y"
+                  dragControls={dragControls}
+                  dragListener={false}
                   dragConstraints={{ top: 0, bottom: 0 }}
-                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  dragElastic={{ top: 0, bottom: 0.45 }}
                   onDragEnd={(_e, info) => {
                     if (info.offset.y > 100 || info.velocity.y > 350) {
                       triggerHaptic('selection');
@@ -272,11 +277,16 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="bg-white w-full max-w-2xl rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[88dvh] sm:max-h-[92vh] flex flex-col shrink-0"
+                  className="bg-white w-full max-w-2xl rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[92vh] flex flex-col shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
               {/* Mobile Drag Pill Handle */}
-              <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto my-3 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="pt-3 pb-2 sm:hidden shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+              >
+                <div className="w-10 h-1.5 bg-slate-200/90 rounded-full" />
+              </div>
 
           {/* Header - Sáng & Tinh tế */}
           <div className="bg-slate-50 text-slate-900 px-5 sm:px-6 py-4 flex items-center justify-between shrink-0 border-b border-slate-200">
@@ -386,7 +396,7 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
           </div>
 
           {/* Content Body */}
-          <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-4 flex-1">
+          <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-4 flex-1 min-h-0 overscroll-contain [-webkit-overflow-scrolling:touch]">
             {/* Celebration banner if settled */}
             {currentBalance === 0 && (
               <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-100/70 border border-emerald-200/90 rounded-2xl flex items-center gap-3 shadow-2xs">

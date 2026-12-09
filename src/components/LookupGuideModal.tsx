@@ -18,6 +18,7 @@ import {
 } from '../utils/textTemplate';
 import { recordAuditLog } from '../utils/storage';
 import { formatVND } from '../utils/vietqr';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface LookupGuideModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
   const [copiedAll, setCopiedAll] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPass, setCopiedPass] = useState(false);
+  useModalScrollLock(Boolean(isOpen && debtor));
 
   const vars = debtor
     ? getDebtorTemplateVariables({
@@ -139,7 +141,7 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
               onClick={(e) => {
                 if (e.target === e.currentTarget) onClose();
               }}
-              className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-3 sm:p-4"
+              className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
             >
               <motion.div
                 id="lookup-guide-modal-card"
@@ -175,7 +177,7 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
             </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 text-xs sm:text-sm">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain [-webkit-overflow-scrolling:touch] text-xs sm:text-sm">
 
           {/* Full Guide Text Preview */}
           <div>

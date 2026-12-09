@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import {
   X,
   Pencil,
@@ -18,6 +18,7 @@ import { ThousandAmountInput } from './ThousandAmountInput';
 import { uploadBillImage, resolveBillImageFallback } from '../utils/imageUploader';
 import { cleanStorageIfQuotaBloated } from '../utils/storage';
 import { KineticScanBar, LedgerWaveBars } from './DataPulseLoader';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface EditTransactionModalProps {
   isOpen: boolean;
@@ -48,6 +49,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+  const dragControls = useDragControls();
+  useModalScrollLock(Boolean(isOpen && transaction));
 
   useEffect(() => {
     if (isOpen && transaction) {
@@ -162,13 +165,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               onClick={(e) => {
                 if (e.target === e.currentTarget) onClose();
               }}
-              className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto overflow-x-hidden overscroll-contain"
+              className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
             >
               <motion.div
                 id="edit-transaction-modal-card"
                 drag="y"
+                dragControls={dragControls}
+                dragListener={false}
                 dragConstraints={{ top: 0, bottom: 0 }}
-                dragElastic={{ top: 0, bottom: 0.5 }}
+                dragElastic={{ top: 0, bottom: 0.45 }}
                 onDragEnd={(_e, info) => {
                   if (info.offset.y > 100 || info.velocity.y > 350) {
                     onClose();
@@ -178,11 +183,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 20 }}
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-white w-full sm:max-w-lg rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[88dvh] sm:max-h-[90vh] flex flex-col shrink-0"
+                className="bg-white w-full sm:max-w-lg rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[90vh] flex flex-col shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >
             {/* Mobile Drag Pill Handle */}
-            <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto my-3 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="pt-3 pb-2 sm:hidden shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+            >
+              <div className="w-10 h-1.5 bg-slate-200/90 rounded-full" />
+            </div>
 
             {/* Header */}
             <div className="px-5 sm:px-6 pt-1 sm:pt-5 pb-4 flex items-center justify-between shrink-0 border-b border-slate-100 bg-white">
@@ -218,7 +228,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
             {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-          <div className="p-4 sm:p-6 space-y-4 text-xs sm:text-sm text-slate-800 overflow-y-auto overflow-x-hidden flex-1">
+          <div className="p-4 sm:p-6 space-y-4 text-xs sm:text-sm text-slate-800 overflow-y-auto overflow-x-hidden flex-1 min-h-0 overscroll-contain [-webkit-overflow-scrolling:touch]">
             {Boolean(transaction?.partyId || transaction?.category === 'PARTY_SPLIT') && (
               <div className="p-3.5 bg-amber-50 text-amber-900 border border-amber-200 rounded-2xl text-xs space-y-1 shadow-2xs">
                 <div className="font-bold flex items-center gap-1.5 text-amber-800">

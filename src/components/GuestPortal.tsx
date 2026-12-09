@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import {
   Calendar,
   CreditCard,
@@ -50,6 +50,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { triggerHaptic } from '../utils/haptic';
 import { resolveSplitBillDetails, getCustomSplitNote } from '../utils/splitBillHelper';
 import { TransactionRow } from './TransactionRow';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface GuestPortalProps {
   debtor?: Debtor | null;
@@ -89,6 +90,9 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
   // Quick Payment Modal state
   const [showQrModal, setShowQrModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const qrDragControls = useDragControls();
+  const contactDragControls = useDragControls();
+  useModalScrollLock(showQrModal || showContactModal);
 
   // Copy state
   const [copiedAcc, setCopiedAcc] = useState(false);
@@ -1402,15 +1406,17 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
           <AnimatePresence>
             {showQrModal && (
               <div
-                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto overscroll-contain"
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) setShowQrModal(false);
                 }}
               >
                 <motion.div
                   drag="y"
+                  dragControls={qrDragControls}
+                  dragListener={false}
                   dragConstraints={{ top: 0, bottom: 0 }}
-                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  dragElastic={{ top: 0, bottom: 0.45 }}
                   onDragEnd={(_e, info) => {
                     if (info.offset.y > 100 || info.velocity.y > 350) {
                       triggerHaptic('selection');
@@ -1422,10 +1428,15 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden"
+                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
                 >
                   {/* Mobile Drag Handle */}
-                  <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto mt-2.5 mb-1 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
+                  <div
+                    onPointerDown={(e) => qrDragControls.start(e)}
+                    className="pt-2.5 pb-1.5 sm:hidden shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                  >
+                    <div className="w-10 h-1.5 bg-slate-200/90 rounded-full" />
+                  </div>
 
                   {/* Fixed Header */}
                   <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
@@ -1580,15 +1591,17 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
           <AnimatePresence>
             {showContactModal && (
               <div
-                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto overscroll-contain"
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) setShowContactModal(false);
                 }}
               >
                 <motion.div
                   drag="y"
+                  dragControls={contactDragControls}
+                  dragListener={false}
                   dragConstraints={{ top: 0, bottom: 0 }}
-                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  dragElastic={{ top: 0, bottom: 0.45 }}
                   onDragEnd={(_e, info) => {
                     if (info.offset.y > 100 || info.velocity.y > 350) {
                       triggerHaptic('selection');
@@ -1600,10 +1613,15 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden"
+                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
                 >
                   {/* Mobile Drag Handle */}
-                  <div className="w-10 h-1.5 bg-slate-200/90 rounded-full mx-auto mt-2.5 mb-1 sm:hidden shrink-0 cursor-grab active:cursor-grabbing" />
+                  <div
+                    onPointerDown={(e) => contactDragControls.start(e)}
+                    className="pt-2.5 pb-1.5 sm:hidden shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                  >
+                    <div className="w-10 h-1.5 bg-slate-200/90 rounded-full" />
+                  </div>
 
                   {/* Header */}
                   <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">

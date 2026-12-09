@@ -24,6 +24,7 @@ import QRCode from 'qrcode';
 import { Debtor, Transaction, AppSettings } from '../types';
 import { formatVND, generateVietQrUrl } from '../utils/vietqr';
 import { getDebtorStatement, recordAuditLog } from '../utils/storage';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ShareDebtorImageModalProps {
   debtor: Debtor | null;
@@ -38,6 +39,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
   settings,
   onClose,
 }) => {
+  useModalScrollLock(Boolean(debtor));
   // Capture Ref: container cố định 600px chuẩn xuất ảnh (không bị ảnh hưởng bởi viewport/scale)
   const captureCardRef = useRef<HTMLDivElement>(null);
   // Preview Container Ref: để đo chiều rộng khung xem trước và tính tỷ lệ scale vừa vặn
@@ -841,7 +843,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       {/* KHUNG CAPTURE CHUẨN XUẤT ẢNH: Kích thước 590px, nằm trong DOM hợp lệ nhưng vô hình để xuất ảnh nét 100% */}

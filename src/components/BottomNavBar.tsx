@@ -8,6 +8,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptic';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface BottomNavBarProps {
   currentView: 'OWNER' | 'GUEST' | 'SETTINGS' | 'LOGS';
@@ -25,6 +26,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   logsAlertCount = 0,
 }) => {
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  useModalScrollLock(confirmLogoutOpen);
 
   if (!isOwnerAuthenticated) {
     return null;
@@ -124,7 +126,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={() => setConfirmLogoutOpen(false)}
-            className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end justify-center p-3"
+            className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end justify-center p-3 overflow-hidden overscroll-none"
           >
             <motion.div
               initial={{ y: 40, opacity: 0 }}

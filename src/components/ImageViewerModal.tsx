@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { resolveBillImageFallback } from '../utils/imageUploader';
 import { KineticScanBar, LedgerWaveBars } from './DataPulseLoader';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ImageViewerModalProps {
   imageUrl: string | null;
@@ -26,6 +27,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   title = 'Ảnh chứng từ hóa đơn',
   onClose,
 }) => {
+  useModalScrollLock(Boolean(imageUrl));
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(imageUrl);
@@ -99,7 +101,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 select-none"
+              className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 select-none overflow-hidden overscroll-none"
               onClick={onClose}
             >
               <motion.div
