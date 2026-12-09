@@ -60,7 +60,9 @@ export const GroupedPartyRow: React.FC<GroupedPartyRowProps> = ({
   // Determine who paid upfront
   const payerName =
     party.payerType === 'ME'
-      ? (settings.ownerName || 'Tôi (Chủ sổ)')
+      ? !party.includeMe
+        ? `${settings.ownerName || 'Tôi (Chủ sổ)'} (trả hộ, không tham gia)`
+        : settings.ownerName || 'Tôi (Chủ sổ)'
       : party.payerType === 'DEBTOR_ASSIGNED'
       ? `${debtorsMap.get(party.payerDebtorId || '')?.name || 'Bạn bè'} (gán nợ cho Tôi)`
       : debtorsMap.get(party.payerDebtorId || '')?.name || 'Người khác';

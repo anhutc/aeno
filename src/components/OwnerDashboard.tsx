@@ -2301,7 +2301,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             sortedParties.map((party, idx) => {
               const payer =
                 party.payerType === 'ME'
-                  ? settings.ownerName
+                  ? !party.includeMe
+                    ? `${settings.ownerName || 'Tôi'} (trả hộ, không tham gia)`
+                    : settings.ownerName
                   : party.payerType === 'DEBTOR_ASSIGNED'
                   ? `${debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Bạn bè'} (gán nợ cho Tôi)`
                   : debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Người nợ';

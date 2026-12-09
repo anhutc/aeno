@@ -219,7 +219,11 @@ const TransactionRowComponent: React.FC<TransactionRowProps> = ({
 
           {split.payerName && (
             <span className="text-slate-500 text-[11px] ml-auto">
-              Người trả: <strong className="text-slate-800">{split.payerName}</strong>
+              Người trả:{' '}
+              <strong className="text-slate-800">
+                {split.payerName}
+                {split.includeMe === false ? ' (trả hộ, không tham gia)' : ''}
+              </strong>
             </span>
           )}
         </div>

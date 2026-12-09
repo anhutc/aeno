@@ -2036,11 +2036,15 @@ export async function apiUpdatePartySplit(
         after: `${updatedParty.totalPeopleCount} người`,
       });
     }
-    if ((oldParty.payerType || 'ME') !== (updatedParty.payerType || 'ME') || (oldParty.payerDebtorId || '') !== (updatedParty.payerDebtorId || '')) {
+    if (
+      (oldParty.payerType || 'ME') !== (updatedParty.payerType || 'ME') ||
+      (oldParty.payerDebtorId || '') !== (updatedParty.payerDebtorId || '') ||
+      Boolean(oldParty.includeMe) !== Boolean(updatedParty.includeMe)
+    ) {
       partyUpdateChanges.push({
-        fieldLabel: 'Người thanh toán trước',
-        before: resolvePayer(oldParty),
-        after: resolvePayer(updatedParty),
+        fieldLabel: 'Trường hợp chia & Người trả',
+        before: `${resolvePayer(oldParty)} (${oldParty.includeMe !== false ? 'Có tham gia' : 'Không tham gia - trả hộ'})`,
+        after: `${resolvePayer(updatedParty)} (${updatedParty.includeMe !== false ? 'Có tham gia' : 'Không tham gia - trả hộ'})`,
       });
     }
     if (addedParticipants.length > 0 || removedParticipants.length > 0) {

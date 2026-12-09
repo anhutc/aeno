@@ -320,6 +320,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
     const targetPartyId = initialParty?.id || `party-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const trimmedCustomNote = noteInput.trim();
+    const effectiveIncludeMe = payerType === 'ME' ? includeMe : true;
     const partyData: PartySplit = {
       id: targetPartyId,
       name: name.trim(),
@@ -333,7 +334,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
           : payerType === 'DEBTOR_ASSIGNED'
           ? selectedDebtorIds.filter((id) => id !== payerDebtorId)
           : selectedDebtorIds,
-      includeMe,
+      includeMe: effectiveIncludeMe,
       payerIncluded: payerType === 'DEBTOR_ASSIGNED' ? payerIncluded : true,
       splitAmountPerPerson,
       totalPeopleCount: numberOfPeople,
@@ -344,7 +345,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
     const ownerDisplayName = settings?.ownerName || 'Tôi (Chủ sổ)';
     const participantNames: string[] = [];
-    if (includeMe) {
+    if (effectiveIncludeMe) {
       participantNames.push(ownerDisplayName);
     }
     if (payerType === 'ME') {
@@ -376,7 +377,9 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
     if (payerType === 'ME') {
       // "Người nợ tôi": Each selected debtor owes Me (+)
       selectedDebtorIds.forEach((debtorId) => {
-        const baseNote = `Ăn Chia: ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người)`;
+        const baseNote = effectiveIncludeMe
+          ? `Ăn Chia: ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người)`
+          : `Ăn Chia (trả hộ): ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người, ${ownerDisplayName} không tham gia)`;
         generatedTransactions.push({
           id: `tx-party-${targetPartyId}-${debtorId}`,
           partyId: targetPartyId,
@@ -738,14 +741,31 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
           {/* SỐ NGƯỜI CHIA TIỀN */}
           <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-2">
-            <div className="flex items-center justify-between gap-1 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
               <label
                 htmlFor="input-party-people-count"
                 className="font-bold text-xs uppercase tracking-wider text-amber-950 flex items-center gap-1.5 shrink-0"
               >
                 <Users className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>Số Người Chia Tiền (*):</span>
+                <span>
+                  Số Người Chia Tiền (*)
+                  {payerType === 'ME' && !includeMe ? ' (Không tính Tôi)' : ''}:
+                </span>
               </label>
+              {payerType === 'ME' && selectedDebtorIds.length > 0 && (() => {
+                const suggestedCount = includeMe ? selectedDebtorIds.length + 1 : selectedDebtorIds.length;
+                if (suggestedCount <= 0 || numberOfPeople === suggestedCount) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setPeopleCountInput(String(suggestedCount))}
+                    className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                    title="Tự động điền đúng số người theo danh sách đã chọn"
+                  >
+                    Khớp {suggestedCount} người
+                  </button>
+                );
+              })()}
             </div>
 
             <div className="flex items-center gap-3">
@@ -762,63 +782,110 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                 <strong className="text-base text-amber-950 block font-mono">
                   {formatVND(splitAmountPerPerson)}
                 </strong>
+                <span className="text-[11px] text-amber-800/80">
+                  Mỗi người ({payerType === 'ME' && !includeMe ? 'chỉ tính người tham gia' : 'đã chia đều'})
+                </span>
               </div>
             </div>
           </div>
 
-          {/* CHIỀU NỢ: TÔI ĐÃ THANH TOÁN HOẶC BẠN BÈ ĐÃ THANH TOÁN (GÁN NỢ TÍCH HỢP) */}
+          {/* TRƯỜNG HỢP CHIA NHÓM: 3 TÌNH HUỐNG THANH TOÁN */}
           <div className="space-y-2">
             <label className="block font-semibold text-slate-700 text-xs uppercase tracking-wider">
-              Người Thanh Toán:
+              Trường Hợp Chia Nhóm:
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setPayerType('ME')}
-                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                  payerType === 'ME'
+                onClick={() => {
+                  setPayerType('ME');
+                  setIncludeMe(true);
+                }}
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                  payerType === 'ME' && includeMe
                     ? 'bg-amber-50 border-amber-500 text-amber-950 ring-2 ring-amber-500/20 shadow-xs'
                     : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-xs uppercase tracking-wide">
-                    👑 Tôi đã thanh toán
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-xs uppercase tracking-wide leading-tight">
+                    👑 Tôi trả &amp; tham gia
                   </span>
-                  {payerType === 'ME' && <Check className="w-4 h-4 text-amber-600" />}
+                  {payerType === 'ME' && includeMe && <Check className="w-4 h-4 text-amber-600 shrink-0" />}
                 </div>
+                <span className="text-[11px] text-slate-500 leading-snug">
+                  Tôi ứng tiền &amp; cùng chia bill
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
+                  setPayerType('ME');
+                  setIncludeMe(false);
+                }}
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                  payerType === 'ME' && !includeMe
+                    ? 'bg-emerald-50 border-emerald-500 text-emerald-950 ring-2 ring-emerald-500/20 shadow-xs'
+                    : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-xs uppercase tracking-wide leading-tight">
+                    💸 Tôi trả hộ nhóm
+                  </span>
+                  {payerType === 'ME' && !includeMe && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+                </div>
+                <span className="text-[11px] text-slate-500 leading-snug">
+                  Tôi không tham gia nhưng trả tiền
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIncludeMe(true);
                   if (payerType === 'ME') {
                     setPayerType('DEBTOR');
                   }
                 }}
-                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                   payerType !== 'ME'
                     ? 'bg-rose-50 border-rose-500 text-rose-950 ring-2 ring-rose-500/20 shadow-xs'
                     : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-xs uppercase tracking-wide">
-                    🤝 Bạn bè đã thanh toán
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-xs uppercase tracking-wide leading-tight">
+                    🤝 Bạn bè thanh toán
                   </span>
-                  {payerType !== 'ME' && <Check className="w-4 h-4 text-rose-600" />}
+                  {payerType !== 'ME' && <Check className="w-4 h-4 text-rose-600 shrink-0" />}
                 </div>
+                <span className="text-[11px] text-slate-500 leading-snug">
+                  Họ trả trước, tôi nợ hoặc thu hộ
+                </span>
               </button>
             </div>
           </div>
 
-          {/* TRƯỜNG HỢP 1: NGƯỜI NỢ TÔI */}
+          {/* TRƯỜNG HỢP 1 & 2: TÔI TRẢ TIỀN (CÓ THAM GIA HOẶC TRẢ HỘ KHÔNG THAM GIA) */}
           {payerType === 'ME' && (
             <div className="space-y-2">
+              {!includeMe && (
+                <div className="p-2.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div className="leading-snug">
+                    <strong className="font-bold">Chế độ trả hộ (Tôi không tham gia):</strong> Tiền hóa đơn chỉ chia đều cho{' '}
+                    <strong className="font-mono">{numberOfPeople} người tham gia</strong>. Phần của bạn là{' '}
+                    <strong className="font-mono text-emerald-700">0 đ</strong>.
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <label className="font-bold text-slate-800 text-xs uppercase tracking-wider truncate">
-                    Người nợ tôi ({selectedDebtorIds.length}/{debtors.length})
+                    {includeMe ? 'Người nợ tôi' : 'Người tham gia nợ tôi'} ({selectedDebtorIds.length}/{debtors.length})
                   </label>
                   <button
                     type="button"
@@ -1135,19 +1202,37 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-amber-200/60 text-slate-700 text-[11px] leading-relaxed">
+            <div className="pt-2 border-t border-amber-200/60 text-slate-700 text-[11px] leading-relaxed space-y-1">
               {payerType === 'ME' ? (
                 <>
-                  <span className="text-amber-700 font-bold">• Sẽ ghi nhận nợ (+): </span>
-                  {selectedDebtorIds.length > 0 ? (
-                    selectedDebtorIds
-                      .map((id) => {
-                        const deb = debtors.find((d) => d.id === id);
-                        return `${deb?.name || id} (+${formatVND(splitAmountPerPerson)})`;
-                      })
-                      .join(', ')
-                  ) : (
-                    <span className="italic text-slate-400">Chưa chọn ai</span>
+                  <div>
+                    <span className="text-slate-600 font-semibold">• Phần của Tôi: </span>
+                    {includeMe ? (
+                      <strong className="font-mono text-slate-900">{formatVND(splitAmountPerPerson)}</strong>
+                    ) : (
+                      <strong className="font-mono text-emerald-700">0 đ (Tôi không tham gia — trả hộ nhóm)</strong>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-amber-700 font-bold">• Sẽ ghi nhận nợ (+): </span>
+                    {selectedDebtorIds.length > 0 ? (
+                      selectedDebtorIds
+                        .map((id) => {
+                          const deb = debtors.find((d) => d.id === id);
+                          return `${deb?.name || id} (+${formatVND(splitAmountPerPerson)})`;
+                        })
+                        .join(', ')
+                    ) : (
+                      <span className="italic text-slate-400">Chưa chọn ai</span>
+                    )}
+                  </div>
+                  {!includeMe && selectedDebtorIds.length > 0 && (
+                    <div>
+                      <span className="text-emerald-700 font-bold">• Tổng thu lại từ nhóm: </span>
+                      <strong className="font-mono text-emerald-700">
+                        +{formatVND(selectedDebtorIds.length * splitAmountPerPerson)}
+                      </strong>
+                    </div>
                   )}
                 </>
               ) : payerType === 'DEBTOR' ? (

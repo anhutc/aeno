@@ -16,6 +16,7 @@ export interface SplitBillDetails {
   extraCount: number; // Số người tham gia khác không rõ danh tính
   payerName?: string;
   billImage?: string;
+  includeMe?: boolean;
 }
 
 /**
@@ -66,7 +67,7 @@ export function resolveSplitBillDetails(
   let partyName = tx.partyName?.trim() || matchedParty?.name?.trim() || '';
   if (!partyName && tx.note) {
     partyName = tx.note
-      .replace(/^(?:Ăn\s*Chia|Ăn\s*uống|Chia\s*tiền|Cuộc\s*vui)\s*(?:\(gán\s*nợ\s*từ\s*.*?\))?\s*:\s*/i, '')
+      .replace(/^(?:Ăn\s*Chia|Ăn\s*uống|Chia\s*tiền|Cuộc\s*vui|Trả\s*hộ\s*nhóm)\s*(?:\((?:gán\s*nợ\s*từ\s*.*?|trả\s*hộ)\))?\s*:\s*/i, '')
       .replace(/^.*?\s*trả\s*bill\s*&\s*gán\s*nợ\s*:\s*/i, '')
       .replace(/\s*\(\s*Tổng\s*bill[\s\S]*?\)\s*$/i, '')
       .replace(/\s*\(\s*\d+\s*(?:người|bạn|nguoi|ban)\s*chia\s*\)\s*$/i, '')
@@ -182,8 +183,19 @@ export function resolveSplitBillDetails(
     });
   }
 
-  // Ensure rawNames has at least owner and debtor if available
-  if (!rawNames.includes(ownerName) && matchedParty?.includeMe !== false) {
+  // Ensure rawNames includes owner only when owner actually participated
+  const hasExplicitParticipants = Boolean(tx.partyParticipants && tx.partyParticipants.length > 0);
+  const noteSaysOwnerExcluded = Boolean(tx.note && /không\s*tham\s*gia|trả\s*hộ/i.test(tx.note));
+  const resolvedIncludeMe =
+    matchedParty !== undefined
+      ? matchedParty.includeMe !== false
+      : noteSaysOwnerExcluded
+      ? false
+      : hasExplicitParticipants
+      ? rawNames.includes(ownerName)
+      : true;
+
+  if (!rawNames.includes(ownerName) && resolvedIncludeMe) {
     rawNames.push(ownerName);
   }
   if (currentDebtorName && !rawNames.includes(currentDebtorName)) {
@@ -218,6 +230,7 @@ export function resolveSplitBillDetails(
     extraCount,
     payerName,
     billImage,
+    includeMe: resolvedIncludeMe,
   };
 }
 
@@ -267,7 +280,7 @@ export function getCustomSplitNote(
   }
 
   // 2. Mẫu nhận diện tự động sinh từ hệ thống (kể cả phiên bản cũ hay mới)
-  const isAutoPrefix = /^(?:ăn\s*chia|ăn\s*uống|chia\s*tiền(?:\s*cuộc\s*(?:ăn\s*chơi|vui))?|cuộc\s*(?:vui|ăn\s*chơi)|.*?\s*trả\s*(?:tiền\s*cuộc\s*vui|bill\s*&\s*gán\s*nợ))\s*(?:\(gán\s*nợ\s*từ\s*.*?\))?\s*:\s*/i;
+  const isAutoPrefix = /^(?:ăn\s*chia|ăn\s*uống|chia\s*tiền(?:\s*cuộc\s*(?:ăn\s*chơi|vui))?|cuộc\s*(?:vui|ăn\s*chơi)|trả\s*hộ\s*nhóm|.*?\s*trả\s*(?:tiền\s*cuộc\s*vui|bill\s*&\s*gán\s*nợ))\s*(?:\((?:gán\s*nợ\s*từ\s*.*?|trả\s*hộ)\))?\s*:\s*/i;
 
   if (isAutoPrefix.test(trimmed)) {
     // Tách phần thân sau tiền tố tự sinh
