@@ -183,19 +183,34 @@ export function resolveSplitBillDetails(
     });
   }
 
-  // Ensure rawNames includes owner only when owner actually participated
+  // Ensure rawNames includes owner only when owner actually participated; never infer false from name mismatch alone
   const hasExplicitParticipants = Boolean(tx.partyParticipants && tx.partyParticipants.length > 0);
-  const noteSaysOwnerExcluded = Boolean(tx.note && /không\s*tham\s*gia|trả\s*hộ/i.test(tx.note));
+  const noteSaysOwnerExcluded = Boolean(
+    tx.note && /không\s*tham\s*gia|\(trả\s*hộ\)|^trả\s*hộ\s*nhóm/i.test(tx.note)
+  );
   const resolvedIncludeMe =
     matchedParty !== undefined
       ? matchedParty.includeMe !== false
-      : noteSaysOwnerExcluded
-      ? false
-      : hasExplicitParticipants
-      ? rawNames.includes(ownerName)
-      : true;
+      : typeof tx.partyIncludeMe === 'boolean'
+      ? tx.partyIncludeMe
+      : !noteSaysOwnerExcluded;
 
-  if (!rawNames.includes(ownerName) && resolvedIncludeMe) {
+  const ownerLower = ownerName.toLowerCase().trim();
+  const hasOwnerAlias = rawNames.some((n) => {
+    const lower = n.toLowerCase().trim();
+    return (
+      lower === ownerLower ||
+      lower === 'tôi' ||
+      lower === 'tôi (chủ sổ)' ||
+      lower.includes('chủ sổ')
+    );
+  });
+
+  if (
+    !hasOwnerAlias &&
+    resolvedIncludeMe &&
+    (!hasExplicitParticipants || matchedParty?.includeMe === true)
+  ) {
     rawNames.push(ownerName);
   }
   if (currentDebtorName && !rawNames.includes(currentDebtorName)) {

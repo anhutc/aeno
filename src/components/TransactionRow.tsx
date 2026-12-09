@@ -192,39 +192,41 @@ const TransactionRowComponent: React.FC<TransactionRowProps> = ({
         )}
       </div>
 
-      {/* 3. Middle Level: Split Participants Chips & Custom Note */}
-      {isParty && split.participantNames.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-xs text-slate-600">
-          <span className="text-slate-400 font-medium text-[11px]">Tham gia:</span>
-          <div className="flex flex-wrap items-center gap-1">
-            {split.participantNames.map((p, pIdx) => (
-              <span
-                key={pIdx}
-                className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium border ${
-                  p.isCurrent
-                    ? 'font-bold text-amber-900 bg-amber-100 border-amber-300 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200'
-                }`}
-              >
-                {p.name}
-                {p.isCurrent ? (readOnly ? ' (Bạn)' : ' (Đang xem)') : ''}
-              </span>
-            ))}
-            {split.extraCount > 0 && (
-              <span className="text-slate-500 text-[10.5px] font-medium ml-0.5">
-                và {split.extraCount} người khác
-              </span>
-            )}
-          </div>
+      {/* 3. Middle Level: Split Participants Chips & Payer */}
+      {isParty && (split.participantNames.length > 0 || split.payerName) && (
+        <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-600">
+          {split.participantNames.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="text-slate-400 font-medium text-[11px] shrink-0">Tham gia:</span>
+              <div className="flex flex-wrap items-center gap-1">
+                {split.participantNames.map((p, pIdx) => (
+                  <span
+                    key={pIdx}
+                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium border ${
+                      p.isCurrent
+                        ? 'font-bold text-amber-900 bg-amber-100 border-amber-300 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {p.name}
+                    {p.isCurrent ? (readOnly ? ' (Bạn)' : ' (Đang xem)') : ''}
+                  </span>
+                ))}
+                {split.extraCount > 0 && (
+                  <span className="text-slate-500 text-[10.5px] font-medium ml-0.5">
+                    và {split.extraCount} người khác
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           {split.payerName && (
-            <span className="text-slate-500 text-[11px] ml-auto">
-              Người trả:{' '}
-              <strong className="text-slate-800">
-                {split.payerName}
-                {split.includeMe === false ? ' (trả hộ, không tham gia)' : ''}
-              </strong>
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 shrink-0 sm:justify-end">
+              <span>
+                Người trả: <strong className="text-slate-800">{split.payerName}</strong>
+              </span>
+            </div>
           )}
         </div>
       )}

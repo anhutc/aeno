@@ -58,14 +58,11 @@ export const GroupedPartyRow: React.FC<GroupedPartyRowProps> = ({
   readOnly = false,
 }) => {
   // Determine who paid upfront
+  const isAssignedDebtor = party.payerType === 'DEBTOR_ASSIGNED';
   const payerName =
     party.payerType === 'ME'
-      ? !party.includeMe
-        ? `${settings.ownerName || 'Tôi (Chủ sổ)'} (trả hộ, không tham gia)`
-        : settings.ownerName || 'Tôi (Chủ sổ)'
-      : party.payerType === 'DEBTOR_ASSIGNED'
-      ? `${debtorsMap.get(party.payerDebtorId || '')?.name || 'Bạn bè'} (gán nợ cho Tôi)`
-      : debtorsMap.get(party.payerDebtorId || '')?.name || 'Người khác';
+      ? settings.ownerName || 'Tôi (Chủ sổ)'
+      : debtorsMap.get(party.payerDebtorId || '')?.name || (isAssignedDebtor ? 'Bạn bè' : 'Người khác');
 
   // Gather participants list
   const participantDebtorIds = party.participantDebtorIds || [];
@@ -142,23 +139,28 @@ export const GroupedPartyRow: React.FC<GroupedPartyRowProps> = ({
         </div>
       </div>
 
-      {/* 2. Subline Level: Date, Total Bill & Payer Details - Clean without redundant badges */}
+      {/* 2. Subline Level: Date, Total Bill & Payer Details */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs text-slate-500">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
           {/* Ngày tháng */}
           <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 shrink-0">
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
             <span>{party.date}</span>
           </span>
 
-          <span className="text-[11px] font-medium text-slate-600 truncate">
+          <span className="text-[11px] font-medium text-slate-600">
             <span aria-hidden="true" className="text-slate-300 mr-1">·</span>
             Tổng bill: <strong className="text-slate-800 font-mono">{formatVND(party.totalAmount)}</strong> ({totalPeople} người)
           </span>
 
-          <span className="text-[11px] font-medium text-slate-600 truncate">
-            <span aria-hidden="true" className="text-slate-300 mr-1">·</span>
-            Người trả: <strong className="text-slate-800">{payerName}</strong>
+          <span className="inline-flex flex-wrap items-center gap-1 text-[11px] font-medium text-slate-600">
+            <span aria-hidden="true" className="text-slate-300 mr-0.5">·</span>
+            <span>Người trả: <strong className="text-slate-800">{payerName}</strong></span>
+            {isAssignedDebtor && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 text-[10px] font-bold whitespace-nowrap">
+                Gán nợ cho Tôi
+              </span>
+            )}
           </span>
         </div>
       </div>

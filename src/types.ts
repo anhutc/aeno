@@ -38,6 +38,8 @@ export interface Transaction {
   partyTotalPeople?: number; // Tổng số người chia bill (VD: 5)
   partyPayerName?: string; // Tên người đã thanh toán trước (VD: 'Tôi (Chủ sổ)')
   partyName?: string; // Tên cuộc vui (VD: 'Đi ăn Lẩu Bò')
+  partyIncludeMe?: boolean; // Chủ sổ có tham gia chia tiền hay chỉ trả hộ
+  partyPayerType?: 'ME' | 'DEBTOR' | 'DEBTOR_ASSIGNED'; // Ai là người thanh toán ban đầu
   customNote?: string; // Ghi chú tùy chọn riêng của người dùng cho cuộc vui / giao dịch
   createdAt: string;
 }

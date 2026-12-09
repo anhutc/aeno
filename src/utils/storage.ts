@@ -301,6 +301,8 @@ export function loadTransactions(): Transaction[] {
               tx.partyParticipants = participantNames;
               tx.partyPayerName = payerName;
               tx.partyName = p.name;
+              tx.partyIncludeMe = p.includeMe !== false;
+              tx.partyPayerType = p.payerType;
               tx.billImage = tx.billImage || p.billImage;
             }
           }

@@ -2299,14 +2299,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </div>
           ) : (
             sortedParties.map((party, idx) => {
+              const isAssignedDebtor = party.payerType === 'DEBTOR_ASSIGNED';
               const payer =
                 party.payerType === 'ME'
-                  ? !party.includeMe
-                    ? `${settings.ownerName || 'Tôi'} (trả hộ, không tham gia)`
-                    : settings.ownerName
-                  : party.payerType === 'DEBTOR_ASSIGNED'
-                  ? `${debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Bạn bè'} (gán nợ cho Tôi)`
-                  : debtors.find((d) => d.id === party.payerDebtorId)?.name || 'Người nợ';
+                  ? settings.ownerName || 'Tôi'
+                  : debtors.find((d) => d.id === party.payerDebtorId)?.name ||
+                    (isAssignedDebtor ? 'Bạn bè' : 'Người nợ');
               const isSynced = Boolean(recentlySyncedIds?.has(party.id));
 
               return (
@@ -2333,7 +2331,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
                     const payerObj = party.payerDebtorId ? debtors.find((d) => d.id === party.payerDebtorId) : null;
                     const baseParticipants = [
-                      ...(party.includeMe ? [settings.ownerName] : []),
+                      ...(party.includeMe ? [settings.ownerName || 'Tôi'] : []),
                       ...(party.payerType === 'DEBTOR_ASSIGNED' && payerObj && party.payerIncluded !== false
                         ? [payerObj.name]
                         : []),
@@ -2363,7 +2361,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             <div className="text-slate-500 text-xs mt-0.5 flex items-center gap-1.5 flex-wrap">
                               <span>{party.date}</span>
                               <span aria-hidden="true" className="text-slate-300">·</span>
-                              <span>Thanh toán: <strong className="text-slate-800">{payer}</strong></span>
+                              <span className="inline-flex flex-wrap items-center gap-1">
+                                <span>Thanh toán: <strong className="text-slate-800">{payer}</strong></span>
+                                {isAssignedDebtor && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 text-[10px] font-bold whitespace-nowrap">
+                                    Gán nợ cho Tôi
+                                  </span>
+                                )}
+                              </span>
                             </div>
                             {party.note && (
                               <div className="text-slate-500 text-xs italic mt-1">
@@ -2386,7 +2391,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-slate-400 font-medium">Tham gia:</span>
                             <span className="font-medium text-slate-800">
-                              {allParticipantDisplay}
+                              {allParticipantDisplay || 'Chưa chọn thành viên'}
                             </span>
                           </div>
 

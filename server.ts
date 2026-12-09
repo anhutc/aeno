@@ -3228,6 +3228,8 @@ app.post('/api/guest/lookup', async (req, res) => {
                   : participantNames,
               partyPayerName: tx.partyPayerName || payerName,
               partyName: tx.partyName || party.name,
+              partyIncludeMe: party.includeMe !== false,
+              partyPayerType: party.payerType || tx.partyPayerType,
               customNote: tx.customNote || party.note,
               billImage: tx.billImage || party.billImage,
             };
