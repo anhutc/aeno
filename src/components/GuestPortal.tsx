@@ -973,9 +973,6 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                       <QrCode className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span className="truncate">Mã QR quét nhanh</span>
                     </div>
-                    <span className="text-xs font-medium text-slate-500 truncate max-w-[140px]">
-                      {activeSettings.ownerName}
-                    </span>
                   </div>
 
                   {/* QR image */}
