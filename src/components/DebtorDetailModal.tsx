@@ -145,27 +145,33 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
     let totalAdded = 0;
     let totalSubtracted = 0;
     let splitCount = 0;
+    let splitAddCount = 0;
     let directAddCount = 0;
     let subCount = 0;
 
     statement.forEach(({ transaction: tx }) => {
+      const raw = Number(tx.amount);
+      const amt = Number.isFinite(raw) ? raw : 0;
       const isSplit = Boolean(tx.partyId || tx.category === 'PARTY_SPLIT');
+      if (isSplit) splitCount++;
+
       if (tx.type === 'ADD') {
-        totalAdded += tx.amount;
-        if (isSplit) splitCount++;
+        totalAdded += amt;
+        if (isSplit) splitAddCount++;
         else directAddCount++;
       } else {
-        totalSubtracted += tx.amount;
+        totalSubtracted += amt;
         subCount++;
       }
     });
 
-    const paidPercentage = totalAdded > 0 ? Math.min(100, Math.round((totalSubtracted / totalAdded) * 100)) : 100;
+    const paidPercentage = totalAdded > 0 ? Math.min(100, Math.round((totalSubtracted / totalAdded) * 100)) : 0;
 
     return {
       totalAdded,
       totalSubtracted,
       splitCount,
+      splitAddCount,
       directAddCount,
       subCount,
       totalCount: statement.length,
@@ -190,8 +196,9 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
           const note = (tx.note || '').toLowerCase();
           const date = (tx.date || '').toLowerCase();
           const customNote = (tx.customNote || '').toLowerCase();
-          const amountStr = tx.amount.toString();
-          const formattedAmount = formatVND(tx.amount).toLowerCase();
+          const safeAmt = Number(tx.amount) || 0;
+          const amountStr = safeAmt.toString();
+          const formattedAmount = formatVND(safeAmt).toLowerCase();
 
           let partyName = '';
           if (tx.partyId) {
@@ -219,7 +226,8 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
           if (dateB !== dateA) return dateB.localeCompare(dateA);
           const aTime = a.transaction.createdAt || '';
           const bTime = b.transaction.createdAt || '';
-          return bTime.localeCompare(aTime);
+          if (bTime !== aTime) return bTime.localeCompare(aTime);
+          return (b.transaction.id || '').localeCompare(a.transaction.id || '');
         }
         if (sortOrder === 'oldest') {
           const dateA = a.transaction.date || '';
@@ -227,13 +235,14 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
           if (dateA !== dateB) return dateA.localeCompare(dateB);
           const aTime = a.transaction.createdAt || '';
           const bTime = b.transaction.createdAt || '';
-          return aTime.localeCompare(bTime);
+          if (aTime !== bTime) return aTime.localeCompare(bTime);
+          return (a.transaction.id || '').localeCompare(b.transaction.id || '');
         }
         if (sortOrder === 'amount_desc') {
-          return b.transaction.amount - a.transaction.amount;
+          return (Number(b.transaction.amount) || 0) - (Number(a.transaction.amount) || 0);
         }
         if (sortOrder === 'amount_asc') {
-          return a.transaction.amount - b.transaction.amount;
+          return (Number(a.transaction.amount) || 0) - (Number(b.transaction.amount) || 0);
         }
         return 0;
       });
@@ -525,7 +534,7 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                   +{formatVND(debtorStats.totalAdded)}
                 </div>
                 <div className="text-[10px] text-rose-600/80 mt-0.5">
-                  {debtorStats.directAddCount + debtorStats.splitCount} lần nợ
+                  {debtorStats.directAddCount + debtorStats.splitAddCount} lần nợ
                 </div>
               </div>
 
@@ -552,15 +561,17 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                     {debtorStats.totalCount} GD
                   </div>
                 </div>
-                <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${debtorStats.paidPercentage}%` }}
-                    transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                    className="bg-emerald-500 h-full rounded-full"
-                    title={`Đã trả ${debtorStats.paidPercentage}%`}
-                  />
-                </div>
+                {debtorStats.totalAdded > 0 && (
+                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${debtorStats.paidPercentage}%` }}
+                      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                      className="bg-emerald-500 h-full rounded-full"
+                      title={`Đã trả ${debtorStats.paidPercentage}%`}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

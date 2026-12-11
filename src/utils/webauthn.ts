@@ -7,6 +7,121 @@ const STORAGE_KEY_CREDENTIAL_ID = 'so_ghi_no_biometric_cred_id';
 const STORAGE_KEY_ENABLED = 'so_ghi_no_biometric_enabled';
 const STORAGE_KEY_AUTH_TOKEN = 'so_ghi_no_biometric_auth_payload';
 
+const IDB_NAME = 'so_ghi_no_biometrics_db';
+const IDB_STORE = 'keys';
+const IDB_KEY_NAME = 'owner_biometric_aes_key';
+
+function openBiometricKeyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB không khả dụng'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Lỗi mở kho khóa sinh trắc học'));
+  });
+}
+
+async function getStoredAesKey(): Promise<CryptoKey | null> {
+  const db = await openBiometricKeyDb();
+  try {
+    return await new Promise<CryptoKey | null>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY_NAME);
+      req.onsuccess = () => resolve((req.result as CryptoKey) || null);
+      req.onerror = () => reject(req.error || new Error('Lỗi đọc khóa sinh trắc học'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function getOrCreateAesKey(): Promise<CryptoKey> {
+  const existing = await getStoredAesKey();
+  if (existing) return existing;
+
+  if (!crypto?.subtle) {
+    throw new Error('Trình duyệt không hỗ trợ mã hóa Web Crypto');
+  }
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+
+  const db = await openBiometricKeyDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const req = tx.objectStore(IDB_STORE).put(key, IDB_KEY_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error || new Error('Lỗi lưu khóa sinh trắc học'));
+    });
+  } finally {
+    db.close();
+  }
+  return key;
+}
+
+async function clearStoredAesKey(): Promise<void> {
+  try {
+    const db = await openBiometricKeyDb();
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const req = tx.objectStore(IDB_STORE).delete(IDB_KEY_NAME);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+async function encryptPasscodeForStorage(passcode: string): Promise<string> {
+  if (!crypto?.subtle) {
+    throw new Error('Thiết bị không hỗ trợ mã hóa an toàn Web Crypto');
+  }
+  const key = await getOrCreateAesKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(passcode);
+  const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+  return JSON.stringify({
+    v: 2,
+    iv: bufferToBase64Url(iv.buffer),
+    ct: bufferToBase64Url(cipherBuffer),
+  });
+}
+
+async function decryptPasscodeFromStorage(rawPayload: string): Promise<string> {
+  if (!rawPayload || !crypto?.subtle) return '';
+  let parsed: { v?: number; iv?: string; ct?: string } | null = null;
+  try {
+    parsed = JSON.parse(rawPayload);
+  } catch {
+    return '';
+  }
+  if (!parsed || parsed.v !== 2 || !parsed.iv || !parsed.ct) {
+    return '';
+  }
+  const key = await getStoredAesKey();
+  if (!key) return '';
+  const iv = new Uint8Array(base64UrlToBuffer(parsed.iv));
+  const cipherBuffer = base64UrlToBuffer(parsed.ct);
+  const plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBuffer);
+  return new TextDecoder().decode(plainBuffer);
+}
+
 // Chuyển đổi ArrayBuffer sang Base64Url và ngược lại
 function bufferToBase64Url(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -58,17 +173,26 @@ export function isBiometricsEnrolled(): boolean {
   if (typeof window === 'undefined') return false;
   const isEnabled = localStorage.getItem(STORAGE_KEY_ENABLED) === 'true';
   const credId = localStorage.getItem(STORAGE_KEY_CREDENTIAL_ID);
-  return Boolean(isEnabled && credId);
+  const payload = localStorage.getItem(STORAGE_KEY_AUTH_TOKEN);
+  return Boolean(isEnabled && credId && payload);
 }
 
 /**
  * Đăng ký FaceID / Touch ID mới cho Chủ Sổ Nợ
- * @param ownerPasscode Mật khẩu PIN của chủ sổ để lưu an toàn cho việc mở khóa phiên
+ * @param ownerPasscode Mật khẩu của chủ sổ để mã hóa an toàn cho việc mở khóa phiên
  */
 export async function registerBiometrics(
   ownerPasscode: string
 ): Promise<{ success: boolean; message?: string }> {
   try {
+    const cleanPasscode = (ownerPasscode || '').trim();
+    if (!cleanPasscode) {
+      return {
+        success: false,
+        message: 'Vui lòng nhập mật khẩu quản trị trước khi kích hoạt FaceID.',
+      };
+    }
+
     const available = await isBiometricsAvailable();
     if (!available) {
       return {
@@ -120,15 +244,11 @@ export async function registerBiometrics(
       };
     }
 
+    const encryptedPayload = await encryptPasscodeForStorage(cleanPasscode);
     const credIdBase64 = bufferToBase64Url(credential.rawId);
     localStorage.setItem(STORAGE_KEY_CREDENTIAL_ID, credIdBase64);
     localStorage.setItem(STORAGE_KEY_ENABLED, 'true');
-
-    // Lưu mã xác thực đã mã hóa đơn giản để mở khóa phiên Chủ Nợ
-    if (ownerPasscode) {
-      const payload = btoa(encodeURIComponent(ownerPasscode));
-      localStorage.setItem(STORAGE_KEY_AUTH_TOKEN, payload);
-    }
+    localStorage.setItem(STORAGE_KEY_AUTH_TOKEN, encryptedPayload);
 
     return {
       success: true,
@@ -151,7 +271,7 @@ export async function registerBiometrics(
 
 /**
  * Đăng nhập bằng FaceID / Touch ID
- * Yêu cầu người dùng quét mặt / vân tay trên thiết bị
+ * Yêu cầu người dùng quét mặt / vân tay trên thiết bị và giải mã thông tin xác thực
  */
 export async function authenticateWithBiometrics(): Promise<{
   success: boolean;
@@ -197,15 +317,23 @@ export async function authenticateWithBiometrics(): Promise<{
       };
     }
 
-    // Lấy lại passcode đã lưu trữ để hoàn tất đăng nhập phiên Chủ Nợ
+    // Giải mã passcode đã lưu trữ bằng AES-GCM để hoàn tất đăng nhập phiên Chủ Nợ
     const payload = localStorage.getItem(STORAGE_KEY_AUTH_TOKEN);
     let recoveredPasscode = '';
     if (payload) {
       try {
-        recoveredPasscode = decodeURIComponent(atob(payload));
+        recoveredPasscode = (await decryptPasscodeFromStorage(payload)).trim();
       } catch {
         recoveredPasscode = '';
       }
+    }
+
+    if (!recoveredPasscode) {
+      disableBiometrics();
+      return {
+        success: false,
+        message: 'Thông tin sinh trắc học đã hết hạn hoặc mật khẩu đã thay đổi. Vui lòng đăng nhập bằng mật khẩu và bật lại FaceID.',
+      };
     }
 
     return {
@@ -236,4 +364,5 @@ export function disableBiometrics(): void {
   localStorage.removeItem(STORAGE_KEY_CREDENTIAL_ID);
   localStorage.removeItem(STORAGE_KEY_ENABLED);
   localStorage.removeItem(STORAGE_KEY_AUTH_TOKEN);
+  void clearStoredAesKey();
 }

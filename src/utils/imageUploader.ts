@@ -8,6 +8,8 @@
  * - Zero-fail fallback: returns compressed dataUrl immediately if network or server stalls.
  */
 
+import { getStoredOwnerToken, getSheetsHeaders } from './api';
+
 export interface OptimizedImageResult {
   dataUrl: string;
   mimeType: string;
@@ -300,23 +302,6 @@ export async function uploadBillImage(
     throw new Error('Đã hủy tải ảnh');
   }
 
-  // Resolve configured Google Apps Script URL from local settings if available
-  let appsScriptUrlHeader = '';
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const rawSettings = localStorage.getItem('debt_app_settings_v1');
-      if (rawSettings) {
-        const parsed = JSON.parse(rawSettings);
-        const url = String(parsed?.googleAppsScriptUrl || '').trim();
-        if (url.startsWith('https://script.google.com/')) {
-          appsScriptUrlHeader = url;
-        }
-      }
-    }
-  } catch {
-    // ignore storage read error
-  }
-
   // 2. Upload to server endpoint with a strict 12-second timeout
   const abortController = new AbortController();
   const timeoutId = setTimeout(() => abortController.abort(), 12000);
@@ -327,12 +312,12 @@ export async function uploadBillImage(
   }
 
   try {
+    const ownerToken = getStoredOwnerToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...getSheetsHeaders(),
+      ...(ownerToken ? { Authorization: `Bearer ${ownerToken}`, 'x-owner-token': ownerToken } : {}),
     };
-    if (appsScriptUrlHeader) {
-      headers['x-apps-script-url'] = appsScriptUrlHeader;
-    }
 
     const res = await fetch('/api/upload-image', {
       method: 'POST',

@@ -256,17 +256,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         };
         statsMap.set(tx.debtorId, stat);
       }
+      const rawAmt = Number(tx.amount);
+      const amt = Number.isFinite(rawAmt) ? rawAmt : 0;
       stat.txCount++;
       if (tx.type === 'ADD') {
-        stat.balance += tx.amount;
-        stat.totalDebt += tx.amount;
+        stat.balance += amt;
+        stat.totalDebt += amt;
       } else {
-        stat.balance -= tx.amount;
-        stat.totalPaid += tx.amount;
+        stat.balance -= amt;
+        stat.totalPaid += amt;
       }
       if (tx.date) {
         const tTime = new Date(tx.date).getTime();
-        if (tTime > stat.lastTxTime) {
+        if (Number.isFinite(tTime) && tTime > stat.lastTxTime) {
           stat.lastTxTime = tTime;
         }
       }
@@ -1924,7 +1926,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                               title="Bấm để sao chép mật khẩu"
                             >
                               <KeyRound className="w-3 h-3 text-amber-600" />
-                              <span>{debtor.pin}</span>
+                              <span className="tracking-wider">
+                                {revealedPinIds.has(debtor.id) ? debtor.pin : '••••'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => toggleRevealPin(e, debtor.id)}
+                                className="p-0.5 hover:bg-amber-200/70 rounded text-amber-700 hover:text-amber-950 transition-colors cursor-pointer"
+                                title={revealedPinIds.has(debtor.id) ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                              >
+                                {revealedPinIds.has(debtor.id) ? (
+                                  <EyeOff className="w-3 h-3" />
+                                ) : (
+                                  <Eye className="w-3 h-3 text-amber-700" />
+                                )}
+                              </button>
                               {copiedPinId === debtor.id ? (
                                 <Check className="w-3 h-3 text-emerald-600" />
                               ) : (

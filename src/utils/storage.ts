@@ -491,7 +491,9 @@ export function getDebtorBalance(debtorId: string, transactions: Transaction[]):
   return transactions
     .filter((tx) => tx.debtorId === debtorId)
     .reduce((acc, tx) => {
-      return tx.type === 'ADD' ? acc + tx.amount : acc - tx.amount;
+      const raw = Number(tx.amount);
+      const amt = Number.isFinite(raw) ? raw : 0;
+      return tx.type === 'ADD' ? acc + amt : acc - amt;
     }, 0);
 }
 
@@ -504,23 +506,31 @@ export function getDebtorStatement(
   debtorId: string,
   transactions: Transaction[]
 ): StatementItem[] {
-  // Sort chronologically ascending
+  // Sort chronologically ascending with deterministic tie-breakers
   const debtorTxs = transactions
     .filter((tx) => tx.debtorId === debtorId)
     .sort((a, b) => {
-      const dateDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
-      if (dateDiff !== 0) return dateDiff;
-      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return aTime - bTime;
+      const dateA = (a.date || (a.createdAt ? a.createdAt.slice(0, 10) : '') || '').trim();
+      const dateB = (b.date || (b.createdAt ? b.createdAt.slice(0, 10) : '') || '').trim();
+      if (dateA !== dateB) return dateA.localeCompare(dateB);
+
+      const parsedA = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const parsedB = b.createdAt ? Date.parse(b.createdAt) : 0;
+      const aTime = Number.isFinite(parsedA) ? parsedA : 0;
+      const bTime = Number.isFinite(parsedB) ? parsedB : 0;
+      if (aTime !== bTime) return aTime - bTime;
+
+      return (a.id || '').localeCompare(b.id || '');
     });
 
   let balance = 0;
   return debtorTxs.map((tx) => {
+    const raw = Number(tx.amount);
+    const amt = Number.isFinite(raw) ? raw : 0;
     if (tx.type === 'ADD') {
-      balance += tx.amount;
+      balance += amt;
     } else {
-      balance -= tx.amount;
+      balance -= amt;
     }
     return {
       transaction: tx,

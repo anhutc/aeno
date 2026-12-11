@@ -245,7 +245,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       }
     }
 
-    if (!amount || amount <= 0) {
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 10_000_000_000) {
       setError('Vui lòng nhập số tiền hợp lệ (> 0)');
       return;
     }
@@ -283,7 +284,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       const payload: Omit<Transaction, 'id' | 'createdAt'> = {
         debtorId: targetDebtorId,
         type,
-        amount,
+        amount: Math.round(numericAmount),
         date,
         note: note.trim(),
         category: 'SINGLE',
@@ -441,7 +442,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 >
                   {debtors.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} - ({d.pin})
+                      {d.name}
                     </option>
                   ))}
                 </select>

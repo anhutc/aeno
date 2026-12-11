@@ -107,12 +107,21 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     }
   };
 
+  const isPartySplitTx = Boolean(transaction?.partyId || transaction?.category === 'PARTY_SPLIT');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmittingRef.current) return;
+    if (isSubmittingRef.current || !transaction) return;
 
-    if (!amount || amount <= 0) {
-      setError('Vui lòng nhập số tiền lớn hơn 0');
+    const targetDebtorId = selectedDebtorId || transaction.debtorId;
+    if (!targetDebtorId) {
+      setError('Vui lòng chọn người nợ hợp lệ');
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 10_000_000_000) {
+      setError('Vui lòng nhập số tiền hợp lệ lớn hơn 0');
       return;
     }
 
@@ -126,9 +135,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     try {
       const updated: Transaction = {
         ...transaction,
-        debtorId: selectedDebtorId || transaction.debtorId,
-        type,
-        amount,
+        debtorId: isPartySplitTx ? transaction.debtorId : targetDebtorId,
+        type: isPartySplitTx ? transaction.type : type,
+        amount: isPartySplitTx ? transaction.amount : Math.round(numericAmount),
         date: date || new Date().toISOString().split('T')[0],
         note: note.trim(),
       };
@@ -247,8 +256,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </div>
             )}
 
-          {/* 1. Người nợ (Cho phép đổi nếu chọn nhầm) */}
-          {debtors.length > 1 ? (
+          {/* 1. Người nợ (Cho phép đổi nếu chọn nhầm, khóa nếu là chia cuộc vui) */}
+          {!isPartySplitTx && debtors.length > 1 ? (
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
                 Thuộc về người nợ
@@ -261,7 +270,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 >
                   {debtors.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} (Pass: {d.pin})
+                      {d.name}
                     </option>
                   ))}
                 </select>
@@ -274,13 +283,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <span className="text-xs font-semibold text-slate-600">Người nợ:</span>
                 <span className="text-xs font-bold text-slate-900">{currentDebtorObj.name}</span>
               </div>
-              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg">
-                Pass: {currentDebtorObj.pin}
-              </span>
             </div>
           ) : null}
 
           {/* 2. Phân Loại Giao Dịch */}
+          {!isPartySplitTx && (
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
               Phân loại giao dịch <span className="text-rose-500">*</span>
@@ -325,8 +332,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {/* 3. Số Tiền tối ưu theo đơn vị nghìn */}
+          {!isPartySplitTx && (
           <ThousandAmountInput
             id="edit-input-tx-amount"
             value={amount}
@@ -338,6 +347,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             required
             accentColor="emerald"
           />
+          )}
 
           {/* 4. Nội Dung / Ghi Chú */}
           <div>

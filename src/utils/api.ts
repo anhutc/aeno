@@ -331,7 +331,8 @@ export type CloudErrorCode =
   | 'SHEETS_NOT_CONFIGURED'
   | 'SHEETS_LEGACY_SCRIPT'
   | 'SHEETS_UNAVAILABLE'
-  | 'INVALID_CREDENTIALS';
+  | 'INVALID_CREDENTIALS'
+  | 'RATE_LIMITED';
 
 export interface LoginClientMeta {
   clientIp?: string;
@@ -516,14 +517,10 @@ export async function loginOwner(
           };
         }
 
-        const s = data.settings || loadSettings();
-        const isPhoneMatch = Boolean(
-          s.ownerPhone && cleanPass.replace(/[\s.-]+/g, '') === String(s.ownerPhone).replace(/[\s.-]+/g, '')
-        );
         const methodLabel =
           methodHint === 'FACE_ID'
             ? 'FaceID / Sinh trắc học'
-            : data.matchedBy || (isPhoneMatch ? 'Số điện thoại chủ sổ' : 'Mật khẩu quản trị');
+            : data.matchedBy || 'Mật khẩu quản trị';
         recordOwnerLoginSuccess('Cloud Server', methodLabel, {
           clientMeta: serverClientMeta,
           authLatencyMs: serverLatencyMs,
@@ -536,6 +533,17 @@ export async function loginOwner(
           clientMeta: serverClientMeta,
           authLatencyMs: serverLatencyMs,
           ...(ownerData ? { ownerData } : {}),
+        };
+      }
+      if (res.status === 429 || data.code === 'RATE_LIMITED') {
+        return {
+          success: false,
+          errorCode: 'RATE_LIMITED',
+          message:
+            data.message ||
+            'Bạn đã thử sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.',
+          clientMeta: serverClientMeta,
+          authLatencyMs: serverLatencyMs,
         };
       }
       if (
@@ -582,22 +590,14 @@ export async function loginOwner(
     const hasLocalSessionData = Boolean(settings.isInitialized || loadDebtors().length > 0);
     if (hasLocalSessionData) {
       const localOwnerPass = (settings.ownerPassword || '').trim();
-      const localOwnerPhone = (settings.ownerPhone || '').trim();
-      const cleanPhone = localOwnerPhone.replace(/[\s.-]+/g, '');
-      const cleanInputPhone = cleanPass.replace(/[\s.-]+/g, '');
-
-      const isLocalPhone = Boolean(localOwnerPhone && cleanInputPhone === cleanPhone);
       if (
-        (localOwnerPass && (cleanPass === localOwnerPass || cleanPass.toLowerCase() === localOwnerPass.toLowerCase())) ||
-        isLocalPhone ||
+        (localOwnerPass && cleanPass === localOwnerPass) ||
         ((!localOwnerPass || localOwnerPass === '123456') && cleanPass === '123456')
       ) {
         setStoredOwnerToken('local-owner-session');
         const methodLabel =
           methodHint === 'FACE_ID'
             ? 'FaceID / Sinh trắc học'
-            : isLocalPhone
-            ? 'Số điện thoại chủ sổ'
             : 'Mật khẩu quản trị';
         recordOwnerLoginSuccess('Bộ nhớ cục bộ (Offline)', methodLabel);
         return {
@@ -1049,14 +1049,39 @@ export async function apiSaveDebtor(
 
 export async function apiDeleteDebtor(
   id: string
-): Promise<{ success: boolean; debtors?: Debtor[]; transactions?: Transaction[]; message?: string }> {
+): Promise<{
+  success: boolean;
+  debtors?: Debtor[];
+  transactions?: Transaction[];
+  parties?: PartySplit[];
+  message?: string;
+}> {
   const prevDebtors = loadDebtors();
   const prevTxs = loadTransactions();
+  const prevParties = loadParties();
   const debtorToDelete = prevDebtors.find((d) => d.id === id);
   const debtorTxs = prevTxs.filter((t) => t.debtorId === id);
 
   markDebtorDeleted(id);
   debtorTxs.forEach((t) => markTxDeleted(t.id));
+
+  const cleanPartiesForDeletedDebtor = (
+    partiesList: PartySplit[],
+    remainingTxs: Transaction[]
+  ): PartySplit[] => {
+    const activePartyIds = new Set(remainingTxs.map((t) => t.partyId).filter(Boolean));
+    return partiesList
+      .map((p) => ({
+        ...p,
+        participantDebtorIds: (p.participantDebtorIds || []).filter((pid) => pid !== id),
+        ...(p.payerDebtorId === id ? { payerDebtorId: undefined } : {}),
+      }))
+      .filter((p) => {
+        const hasTxs = activePartyIds.has(p.id);
+        const hasMembers = (p.participantDebtorIds || []).length > 0 || Boolean(p.payerDebtorId);
+        return hasTxs || hasMembers;
+      });
+  };
 
   const stats = getDebtorAuditStats(id, prevTxs);
   const recentTxSummary = debtorTxs
@@ -1101,6 +1126,7 @@ export async function apiDeleteDebtor(
     debtorTxs.forEach((t) => unmarkTxDeleted(t.id));
     saveDebtors(prevDebtors);
     saveTransactions(prevTxs);
+    saveParties(prevParties);
   };
 
   beginClientMutation();
@@ -1113,10 +1139,14 @@ export async function apiDeleteDebtor(
     if (res.ok && data?.success) {
       const filteredDebtors = (data.debtors || []).filter((d: Debtor) => d.id !== id);
       const filteredTxs = (data.transactions || []).filter((t: Transaction) => t.debtorId !== id);
+      const cleanedParties = Array.isArray(data.parties)
+        ? cleanPartiesForDeletedDebtor(data.parties, filteredTxs)
+        : cleanPartiesForDeletedDebtor(prevParties, filteredTxs);
       saveDebtors(filteredDebtors);
       saveTransactions(filteredTxs);
+      saveParties(cleanedParties);
       recordAuditLog(buildDeleteDebtorLog());
-      return { success: true, debtors: filteredDebtors, transactions: filteredTxs };
+      return { success: true, debtors: filteredDebtors, transactions: filteredTxs, parties: cleanedParties };
     }
     rollbackDelete();
     const errMsg = sanitizeClientError(data?.message || errorMessage, 'Không thể xóa người nợ trên máy chủ. Dữ liệu đã được giữ nguyên.');
@@ -1130,7 +1160,7 @@ export async function apiDeleteDebtor(
       beforeState: debtorDeleteBeforeState,
       afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
     });
-    return { success: false, debtors: prevDebtors, transactions: prevTxs, message: errMsg };
+    return { success: false, debtors: prevDebtors, transactions: prevTxs, parties: prevParties, message: errMsg };
   } catch (err: any) {
     rollbackDelete();
     const errMsg = sanitizeClientError(err?.message, 'Lỗi kết nối khi xóa người nợ. Dữ liệu đã được giữ nguyên.');
@@ -1144,7 +1174,7 @@ export async function apiDeleteDebtor(
       beforeState: debtorDeleteBeforeState,
       afterState: `Thất bại (Đã hoàn tác): ${errMsg}`,
     });
-    return { success: false, debtors: prevDebtors, transactions: prevTxs, message: errMsg };
+    return { success: false, debtors: prevDebtors, transactions: prevTxs, parties: prevParties, message: errMsg };
   } finally {
     endClientMutation();
   }
@@ -1153,7 +1183,14 @@ export async function apiDeleteDebtor(
 export async function apiSaveTransaction(
   tx: Omit<Transaction, 'id' | 'createdAt'>
 ): Promise<{ success: boolean; transaction?: Transaction; transactions?: Transaction[]; message?: string }> {
-  if (!tx.debtorId || !tx.amount || tx.amount <= 0) {
+  const numericAmount = Number(tx.amount);
+  if (
+    !tx.debtorId ||
+    !Number.isFinite(numericAmount) ||
+    numericAmount <= 0 ||
+    numericAmount > 10_000_000_000 ||
+    (tx.type !== 'ADD' && tx.type !== 'SUB')
+  ) {
     const errorMsg = 'Thông tin giao dịch không hợp lệ (Số tiền phải lớn hơn 0 và cần chọn người nợ)';
     recordAuditLog({
       action: 'OPERATION_FAILED',
@@ -1161,7 +1198,7 @@ export async function apiSaveTransaction(
       title: 'Lỗi ghi nhận giao dịch',
       description: errorMsg,
       debtorId: tx.debtorId,
-      amount: tx.amount || 0,
+      amount: Number.isFinite(numericAmount) ? numericAmount : 0,
       beforeState: 'Nhập giao dịch mới',
       afterState: `Thất bại: ${errorMsg}`,
       changes: [{ fieldLabel: 'Kết quả tạo giao dịch', before: 'Đang tạo', after: 'Thất bại' }],
@@ -1169,24 +1206,29 @@ export async function apiSaveTransaction(
     return { success: false, message: errorMsg };
   }
 
+  const normalizedTx: Omit<Transaction, 'id' | 'createdAt'> = {
+    ...tx,
+    amount: Math.round(numericAmount),
+  };
+
   const newId = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   unmarkTxDeleted(newId);
 
   const localNewTx: Transaction = {
-    ...tx,
+    ...normalizedTx,
     id: newId,
     createdAt: new Date().toISOString(),
   };
 
   // Tính toán số dư trước và sau giao dịch để ghi log chi tiết
   const prevTxs = loadTransactions().filter((t) => t.id !== newId);
-  const prevStats = getDebtorAuditStats(tx.debtorId, prevTxs);
+  const prevStats = getDebtorAuditStats(normalizedTx.debtorId, prevTxs);
   const prevBalance = prevStats.balance;
-  const newBalance = prevBalance + (tx.type === 'ADD' ? tx.amount : -tx.amount);
-  const isAdd = tx.type === 'ADD';
-  const debtorObj = loadDebtors().find((d) => d.id === tx.debtorId);
+  const newBalance = prevBalance + (normalizedTx.type === 'ADD' ? normalizedTx.amount : -normalizedTx.amount);
+  const isAdd = normalizedTx.type === 'ADD';
+  const debtorObj = loadDebtors().find((d) => d.id === normalizedTx.debtorId);
   const debtorName = debtorObj?.name || 'Người nợ';
-  const catLabel = getTxCategoryLabel(tx);
+  const catLabel = getTxCategoryLabel(normalizedTx);
 
   const txBeforeState = `Dư nợ trước GD: ${fmtMoney(prevBalance)} (${prevStats.txCount} giao dịch)`;
   const txAfterState = `Dư nợ sau GD: ${fmtMoney(newBalance)} (${prevStats.txCount + 1} giao dịch)`;
@@ -1194,7 +1236,7 @@ export async function apiSaveTransaction(
     {
       fieldLabel: isAdd ? 'Khoản nợ mới (+)' : 'Khoản thu nợ (-)',
       before: '0 VNĐ',
-      after: `${isAdd ? '+' : '-'}${fmtMoney(tx.amount)}`,
+      after: `${isAdd ? '+' : '-'}${fmtMoney(normalizedTx.amount)}`,
     },
     {
       fieldLabel: 'Dư nợ tổng cộng',
@@ -1204,15 +1246,15 @@ export async function apiSaveTransaction(
     {
       fieldLabel: 'Ngày giao dịch',
       before: '-',
-      after: tx.date || new Date().toISOString().slice(0, 10),
+      after: normalizedTx.date || new Date().toISOString().slice(0, 10),
     },
     {
       fieldLabel: 'Phân loại',
       before: '-',
       after: catLabel,
     },
-    ...(tx.note ? [{ fieldLabel: 'Lý do / Ghi chú', before: '(Trống)', after: tx.note }] : []),
-    ...(tx.billImage ? [{ fieldLabel: 'Ảnh hóa đơn đính kèm', before: 'Không có', after: 'Đã đính kèm ảnh chứng từ' }] : []),
+    ...(normalizedTx.note ? [{ fieldLabel: 'Lý do / Ghi chú', before: '(Trống)', after: normalizedTx.note }] : []),
+    ...(normalizedTx.billImage ? [{ fieldLabel: 'Ảnh hóa đơn đính kèm', before: 'Không có', after: 'Đã đính kèm ảnh chứng từ' }] : []),
   ];
 
   const buildSaveTxLog = () => {
@@ -1228,28 +1270,28 @@ export async function apiSaveTransaction(
       actor: 'Chủ Sổ (Admin)',
       title: txTitle,
       description: isSettled
-        ? `${debtorName} đã hoàn tất thanh toán sạch nợ ${fmtMoney(tx.amount)} (Dư nợ: ${fmtMoney(prevBalance)} → 0 VNĐ, ngày ${tx.date})${tx.note ? ` · Ghi chú: ${tx.note}` : ''}${tx.billImage ? ' · Có ảnh hóa đơn' : ''}`
-        : `${isAdd ? 'Ghi nhận nợ mới' : 'Thu hồi nợ'} ${fmtMoney(tx.amount)} cho ${debtorName} ngày ${tx.date}. Dư nợ biến động: ${fmtMoney(prevBalance)} → ${fmtMoney(newBalance)}${tx.note ? ` · Nội dung: ${tx.note}` : ''}${tx.billImage ? ' · Đính kèm ảnh bill' : ''}`,
-      debtorId: tx.debtorId,
+        ? `${debtorName} đã hoàn tất thanh toán sạch nợ ${fmtMoney(normalizedTx.amount)} (Dư nợ: ${fmtMoney(prevBalance)} → 0 VNĐ, ngày ${normalizedTx.date})${normalizedTx.note ? ` · Ghi chú: ${normalizedTx.note}` : ''}${normalizedTx.billImage ? ' · Có ảnh hóa đơn' : ''}`
+        : `${isAdd ? 'Ghi nhận nợ mới' : 'Thu hồi nợ'} ${fmtMoney(normalizedTx.amount)} cho ${debtorName} ngày ${normalizedTx.date}. Dư nợ biến động: ${fmtMoney(prevBalance)} → ${fmtMoney(newBalance)}${normalizedTx.note ? ` · Nội dung: ${normalizedTx.note}` : ''}${normalizedTx.billImage ? ' · Đính kèm ảnh bill' : ''}`,
+      debtorId: normalizedTx.debtorId,
       debtorName,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: txAfterState,
       changes: txChanges,
       metadata: {
         transactionId: newId,
         debtorPin: debtorObj?.pin || undefined,
-        type: tx.type,
-        date: tx.date,
-        category: tx.category || 'DIRECT',
-        note: tx.note || undefined,
+        type: normalizedTx.type,
+        date: normalizedTx.date,
+        category: normalizedTx.category || 'DIRECT',
+        note: normalizedTx.note || undefined,
         prevBalance,
         newBalance,
-        totalAddAfter: prevStats.addTotal + (isAdd ? tx.amount : 0),
-        totalSubAfter: prevStats.subTotal + (!isAdd ? tx.amount : 0),
+        totalAddAfter: prevStats.addTotal + (isAdd ? normalizedTx.amount : 0),
+        totalSubAfter: prevStats.subTotal + (!isAdd ? normalizedTx.amount : 0),
         prevTxCount: prevStats.txCount,
         newTxCount: prevStats.txCount + 1,
-        hasBillImage: Boolean(tx.billImage),
+        hasBillImage: Boolean(normalizedTx.billImage),
         isSettled,
       },
     };
@@ -1298,9 +1340,9 @@ export async function apiSaveTransaction(
         actor: 'Chủ Sổ (Admin)',
         title: 'Lỗi ghi nhận giao dịch',
         description: `Không thể lưu giao dịch cho "${debtorName}": ${errMsg}`,
-        debtorId: tx.debtorId,
+        debtorId: normalizedTx.debtorId,
         debtorName,
-        amount: tx.amount,
+        amount: normalizedTx.amount,
         beforeState: txBeforeState,
         afterState: `Thất bại: ${errMsg}`,
         changes: [{ fieldLabel: 'Kết quả thao tác', before: 'Đang lưu', after: `Lỗi: ${errMsg}` }],
@@ -1317,9 +1359,9 @@ export async function apiSaveTransaction(
       actor: 'Chủ Sổ (Admin)',
       title: 'Lỗi ghi nhận giao dịch',
       description: `Không thể lưu giao dịch cho "${debtorName}": ${errorMessage}`,
-      debtorId: tx.debtorId,
+      debtorId: normalizedTx.debtorId,
       debtorName,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: `Thất bại: ${errorMessage}`,
     });
@@ -1336,9 +1378,9 @@ export async function apiSaveTransaction(
       actor: 'Chủ Sổ (Admin)',
       title: 'Lỗi kết nối khi ghi nhận giao dịch',
       description: `Không thể lưu giao dịch cho "${debtorName}": ${errMsg}`,
-      debtorId: tx.debtorId,
+      debtorId: normalizedTx.debtorId,
       debtorName,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: `Thất bại: ${errMsg}`,
     });
@@ -1354,76 +1396,96 @@ export async function apiSaveTransaction(
 export async function apiUpdateTransaction(
   tx: Transaction
 ): Promise<{ success: boolean; transaction?: Transaction; transactions?: Transaction[]; message?: string }> {
-  unmarkTxDeleted(tx.id);
+  const numericAmount = Number(tx.amount);
+  if (
+    !tx.id ||
+    !tx.debtorId ||
+    !Number.isFinite(numericAmount) ||
+    numericAmount <= 0 ||
+    numericAmount > 10_000_000_000 ||
+    (tx.type !== 'ADD' && tx.type !== 'SUB')
+  ) {
+    return {
+      success: false,
+      message: 'Thông tin cập nhật giao dịch không hợp lệ (Số tiền phải lớn hơn 0 và cần chọn người nợ).',
+    };
+  }
+
+  const normalizedTx: Transaction = {
+    ...tx,
+    amount: Math.round(numericAmount),
+  };
+
+  unmarkTxDeleted(normalizedTx.id);
 
   const prevAllTxs = loadTransactions();
   const prevAllDebtors = loadDebtors();
-  const oldTx = prevAllTxs.find((t) => t.id === tx.id);
+  const oldTx = prevAllTxs.find((t) => t.id === normalizedTx.id);
   const oldDebtorObj = oldTx ? prevAllDebtors.find((d) => d.id === oldTx.debtorId) : undefined;
-  const newDebtorObj = prevAllDebtors.find((d) => d.id === tx.debtorId);
+  const newDebtorObj = prevAllDebtors.find((d) => d.id === normalizedTx.debtorId);
 
-  const prevBalance = getDebtorAuditStats(tx.debtorId, prevAllTxs).balance;
-  const nextTxsPreview = prevAllTxs.some((t) => t.id === tx.id)
-    ? prevAllTxs.map((t) => (t.id === tx.id ? tx : t))
-    : [tx, ...prevAllTxs];
-  const newBalance = getDebtorAuditStats(tx.debtorId, nextTxsPreview).balance;
+  const prevBalance = getDebtorAuditStats(normalizedTx.debtorId, prevAllTxs).balance;
+  const nextTxsPreview = prevAllTxs.some((t) => t.id === normalizedTx.id)
+    ? prevAllTxs.map((t) => (t.id === normalizedTx.id ? normalizedTx : t))
+    : [normalizedTx, ...prevAllTxs];
+  const newBalance = getDebtorAuditStats(normalizedTx.debtorId, nextTxsPreview).balance;
 
   const txChanges: AuditChangeDetail[] = [];
   if (oldTx) {
-    if (oldTx.debtorId !== tx.debtorId) {
+    if (oldTx.debtorId !== normalizedTx.debtorId) {
       txChanges.push({
         field: 'debtorId',
         fieldLabel: 'Chuyển người nợ',
         before: oldDebtorObj?.name || oldTx.debtorId,
-        after: newDebtorObj?.name || tx.debtorId,
+        after: newDebtorObj?.name || normalizedTx.debtorId,
       });
     }
-    if (oldTx.amount !== tx.amount) {
+    if (oldTx.amount !== normalizedTx.amount) {
       txChanges.push({
         field: 'amount',
         fieldLabel: 'Số tiền',
         before: fmtMoney(oldTx.amount),
-        after: fmtMoney(tx.amount),
+        after: fmtMoney(normalizedTx.amount),
       });
     }
-    if (oldTx.type !== tx.type) {
+    if (oldTx.type !== normalizedTx.type) {
       txChanges.push({
         field: 'type',
         fieldLabel: 'Loại giao dịch',
         before: oldTx.type === 'ADD' ? 'Ghi nợ (+)' : 'Thu nợ (-)',
-        after: tx.type === 'ADD' ? 'Ghi nợ (+)' : 'Thu nợ (-)',
+        after: normalizedTx.type === 'ADD' ? 'Ghi nợ (+)' : 'Thu nợ (-)',
       });
     }
-    if ((oldTx.date || '') !== (tx.date || '')) {
+    if ((oldTx.date || '') !== (normalizedTx.date || '')) {
       txChanges.push({
         field: 'date',
         fieldLabel: 'Ngày giao dịch',
         before: oldTx.date || '(Trống)',
-        after: tx.date || '(Trống)',
+        after: normalizedTx.date || '(Trống)',
       });
     }
-    if ((oldTx.note || '') !== (tx.note || '')) {
+    if ((oldTx.note || '') !== (normalizedTx.note || '')) {
       txChanges.push({
         field: 'note',
         fieldLabel: 'Nội dung / Ghi chú',
         before: oldTx.note || '(Trống)',
-        after: tx.note || '(Trống)',
+        after: normalizedTx.note || '(Trống)',
       });
     }
-    if ((oldTx.customNote || '') !== (tx.customNote || '')) {
+    if ((oldTx.customNote || '') !== (normalizedTx.customNote || '')) {
       txChanges.push({
         field: 'customNote',
         fieldLabel: 'Ghi chú phụ',
         before: oldTx.customNote || '(Trống)',
-        after: tx.customNote || '(Trống)',
+        after: normalizedTx.customNote || '(Trống)',
       });
     }
-    if ((oldTx.billImage || '') !== (tx.billImage || '')) {
+    if ((oldTx.billImage || '') !== (normalizedTx.billImage || '')) {
       txChanges.push({
         field: 'billImage',
         fieldLabel: 'Ảnh hóa đơn',
         before: oldTx.billImage ? 'Đã có ảnh cũ' : 'Chưa có ảnh',
-        after: tx.billImage ? (oldTx.billImage ? 'Đã thay ảnh mới' : 'Đã thêm ảnh hóa đơn') : 'Đã gỡ ảnh hóa đơn',
+        after: normalizedTx.billImage ? (oldTx.billImage ? 'Đã thay ảnh mới' : 'Đã thêm ảnh hóa đơn') : 'Đã gỡ ảnh hóa đơn',
       });
     }
     if (prevBalance !== newBalance) {
@@ -1437,15 +1499,15 @@ export async function apiUpdateTransaction(
   if (txChanges.length === 0) {
     txChanges.push({
       fieldLabel: 'Thông tin giao dịch',
-      before: `${tx.type === 'ADD' ? '+' : '-'}${fmtMoney(tx.amount)}`,
-      after: `${tx.type === 'ADD' ? '+' : '-'}${fmtMoney(tx.amount)} (Lưu lại)`,
+      before: `${normalizedTx.type === 'ADD' ? '+' : '-'}${fmtMoney(normalizedTx.amount)}`,
+      after: `${normalizedTx.type === 'ADD' ? '+' : '-'}${fmtMoney(normalizedTx.amount)} (Lưu lại)`,
     });
   }
 
   const txBeforeState = oldTx
     ? `${oldTx.type === 'ADD' ? 'Nợ (+)' : 'Thu (-)'} ${fmtMoney(oldTx.amount)} · Ngày ${oldTx.date || '-'} · Số dư ${fmtMoney(prevBalance)}${oldTx.note ? ` · ${oldTx.note}` : ''}`
     : 'Không rõ dữ liệu cũ';
-  const txAfterState = `${tx.type === 'ADD' ? 'Nợ (+)' : 'Thu (-)'} ${fmtMoney(tx.amount)} · Ngày ${tx.date || '-'} · Số dư ${fmtMoney(newBalance)}${tx.note ? ` · ${tx.note}` : ''}`;
+  const txAfterState = `${normalizedTx.type === 'ADD' ? 'Nợ (+)' : 'Thu (-)'} ${fmtMoney(normalizedTx.amount)} · Ngày ${normalizedTx.date || '-'} · Số dư ${fmtMoney(newBalance)}${normalizedTx.note ? ` · ${normalizedTx.note}` : ''}`;
 
   const buildUpdateTxLog = () => {
     const debtorName = newDebtorObj?.name || 'Người nợ';
@@ -1454,23 +1516,23 @@ export async function apiUpdateTransaction(
       action: 'UPDATE_TRANSACTION' as const,
       actor: 'Chủ Sổ (Admin)',
       title: `Sửa giao dịch: ${debtorName}`,
-      description: `Cập nhật giao dịch của ${debtorName} (${diffSummary}). Hiện tại: ${tx.type === 'ADD' ? '+' : '-'}${fmtMoney(tx.amount)} ngày ${tx.date}${tx.note ? ` · "${tx.note}"` : ''}. Số dư: ${fmtMoney(prevBalance)} → ${fmtMoney(newBalance)}.`,
-      debtorId: tx.debtorId,
+      description: `Cập nhật giao dịch của ${debtorName} (${diffSummary}). Hiện tại: ${normalizedTx.type === 'ADD' ? '+' : '-'}${fmtMoney(normalizedTx.amount)} ngày ${normalizedTx.date}${normalizedTx.note ? ` · "${normalizedTx.note}"` : ''}. Số dư: ${fmtMoney(prevBalance)} → ${fmtMoney(newBalance)}.`,
+      debtorId: normalizedTx.debtorId,
       debtorName,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: txAfterState,
       changes: txChanges,
       metadata: {
-        transactionId: tx.id,
+        transactionId: normalizedTx.id,
         debtorPin: newDebtorObj?.pin || undefined,
-        date: tx.date,
-        type: tx.type,
-        category: tx.category || 'DIRECT',
-        note: tx.note || undefined,
+        date: normalizedTx.date,
+        type: normalizedTx.type,
+        category: normalizedTx.category || 'DIRECT',
+        note: normalizedTx.note || undefined,
         prevBalance,
         newBalance,
-        hasBillImage: Boolean(tx.billImage),
+        hasBillImage: Boolean(normalizedTx.billImage),
         fieldsChangedCount: txChanges.length,
       },
     };
@@ -1478,20 +1540,20 @@ export async function apiUpdateTransaction(
 
   // Optimistic local update
   const allTxs = [...prevAllTxs];
-  const idx = allTxs.findIndex((t) => t.id === tx.id);
+  const idx = allTxs.findIndex((t) => t.id === normalizedTx.id);
   if (idx !== -1) {
-    allTxs[idx] = tx;
+    allTxs[idx] = normalizedTx;
   } else {
-    allTxs.unshift(tx);
+    allTxs.unshift(normalizedTx);
   }
   saveTransactions(allTxs);
 
   beginClientMutation();
   try {
-    const res = await fetch(`/api/owner/transaction/${tx.id}`, {
+    const res = await fetch(`/api/owner/transaction/${normalizedTx.id}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
-      body: JSON.stringify(tx),
+      body: JSON.stringify(normalizedTx),
     });
     const { data, errorMessage } = await parseApiJsonSafely(res);
     if (data) {
@@ -1501,7 +1563,7 @@ export async function apiUpdateTransaction(
         );
         saveTransactions(synced);
         recordAuditLog(buildUpdateTxLog());
-        return { success: true, transaction: data.transaction || tx, transactions: synced };
+        return { success: true, transaction: data.transaction || normalizedTx, transactions: synced };
       }
       saveTransactions(prevAllTxs);
       const errMsg = sanitizeClientError(data.message, 'Không thể cập nhật giao dịch lên Google Sheets');
@@ -1510,9 +1572,9 @@ export async function apiUpdateTransaction(
         actor: 'Chủ Sổ (Admin)',
         title: 'Lỗi cập nhật giao dịch',
         description: `Không thể cập nhật giao dịch: ${errMsg}`,
-        debtorId: tx.debtorId,
+        debtorId: normalizedTx.debtorId,
         debtorName: newDebtorObj?.name,
-        amount: tx.amount,
+        amount: normalizedTx.amount,
         beforeState: txBeforeState,
         afterState: `Thất bại: ${errMsg}`,
         changes: [{ fieldLabel: 'Kết quả thao tác', before: 'Đang lưu', after: `Lỗi: ${errMsg}` }],
@@ -1525,9 +1587,9 @@ export async function apiUpdateTransaction(
       actor: 'Chủ Sổ (Admin)',
       title: 'Lỗi cập nhật giao dịch',
       description: `Không thể cập nhật giao dịch: ${errorMessage}`,
-      debtorId: tx.debtorId,
+      debtorId: normalizedTx.debtorId,
       debtorName: newDebtorObj?.name,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: `Thất bại: ${errorMessage}`,
     });
@@ -1540,9 +1602,9 @@ export async function apiUpdateTransaction(
       actor: 'Chủ Sổ (Admin)',
       title: 'Lỗi kết nối khi cập nhật giao dịch',
       description: `Không thể cập nhật giao dịch: ${errMsg}`,
-      debtorId: tx.debtorId,
+      debtorId: normalizedTx.debtorId,
       debtorName: newDebtorObj?.name,
-      amount: tx.amount,
+      amount: normalizedTx.amount,
       beforeState: txBeforeState,
       afterState: `Thất bại: ${errMsg}`,
     });
@@ -1684,14 +1746,31 @@ export async function apiSavePartySplit(
   party: Omit<PartySplit, 'id' | 'createdAt'> & { id?: string },
   transactions: Omit<Transaction, 'id' | 'createdAt'>[]
 ): Promise<{ success: boolean; parties?: PartySplit[]; transactions?: Transaction[]; message?: string }> {
-  if (!party.name || !party.name.trim() || !party.totalAmount || party.totalAmount <= 0) {
-    const errorMsg = 'Thông tin cuộc vui không hợp lệ (Tên và tổng tiền phải lớn hơn 0)';
+  const totalAmt = Number(party.totalAmount);
+  const splitAmt = Number(party.splitAmountPerPerson || 0);
+  const invalidSubTx = (transactions || []).some((t) => {
+    const a = Number(t.amount);
+    return !t.debtorId || !Number.isFinite(a) || a <= 0 || a > 10_000_000_000 || (t.type !== 'ADD' && t.type !== 'SUB');
+  });
+  if (
+    !party.name ||
+    !party.name.trim() ||
+    !Number.isFinite(totalAmt) ||
+    totalAmt <= 0 ||
+    totalAmt > 10_000_000_000 ||
+    !Number.isFinite(splitAmt) ||
+    splitAmt <= 0 ||
+    !Array.isArray(transactions) ||
+    transactions.length === 0 ||
+    invalidSubTx
+  ) {
+    const errorMsg = 'Thông tin cuộc vui không hợp lệ (Tên, tổng tiền và các khoản chia phải lớn hơn 0)';
     recordAuditLog({
       action: 'OPERATION_FAILED',
       actor: 'Chủ Sổ (Admin)',
       title: 'Lỗi tạo cuộc chia tiền',
       description: errorMsg,
-      amount: party.totalAmount || 0,
+      amount: Number.isFinite(totalAmt) ? totalAmt : 0,
       beforeState: 'Nhập thông tin chia bill',
       afterState: `Thất bại: ${errorMsg}`,
       changes: [{ fieldLabel: 'Kết quả tạo cuộc vui', before: 'Đang tạo', after: 'Thất bại' }],
@@ -1707,6 +1786,7 @@ export async function apiSavePartySplit(
     unmarkTxDeleted(txId);
     return {
       ...t,
+      amount: Math.round(Number(t.amount)),
       id: txId,
       partyId,
       createdAt: (t as any).createdAt || new Date().toISOString(),
@@ -1955,6 +2035,31 @@ export async function apiUpdatePartySplit(
   party: Omit<PartySplit, 'id' | 'createdAt'>,
   transactions: Omit<Transaction, 'id' | 'createdAt'>[]
 ): Promise<{ success: boolean; parties?: PartySplit[]; transactions?: Transaction[]; message?: string }> {
+  const totalAmt = Number(party.totalAmount);
+  const splitAmt = Number(party.splitAmountPerPerson || 0);
+  const invalidSubTx = (transactions || []).some((t) => {
+    const a = Number(t.amount);
+    return !t.debtorId || !Number.isFinite(a) || a <= 0 || a > 10_000_000_000 || (t.type !== 'ADD' && t.type !== 'SUB');
+  });
+  if (
+    !partyId ||
+    !party.name ||
+    !party.name.trim() ||
+    !Number.isFinite(totalAmt) ||
+    totalAmt <= 0 ||
+    totalAmt > 10_000_000_000 ||
+    !Number.isFinite(splitAmt) ||
+    splitAmt <= 0 ||
+    !Array.isArray(transactions) ||
+    transactions.length === 0 ||
+    invalidSubTx
+  ) {
+    return {
+      success: false,
+      message: 'Thông tin cập nhật cuộc vui không hợp lệ (Tên, tổng tiền và các khoản chia phải lớn hơn 0).',
+    };
+  }
+
   unmarkPartyDeleted(partyId);
   const prevParties = loadParties();
   const prevTxs = loadTransactions();
@@ -1982,6 +2087,7 @@ export async function apiUpdatePartySplit(
     unmarkTxDeleted(txId);
     return {
       ...t,
+      amount: Math.round(Number(t.amount)),
       id: txId,
       partyId,
       createdAt: (t as any).createdAt || new Date().toISOString(),
@@ -2271,20 +2377,20 @@ export async function apiSaveSettings(
   }
   saveSettings(settings);
 
-  // 2. Try server API with auth headers and optional admin password header
+  // 2. Try server API with authenticated session headers
   beginClientMutation();
   try {
     const res = await fetch('/api/owner/settings', {
       method: 'PUT',
-      headers: {
-        ...getAuthHeaders(),
-        ...(settings.ownerPassword ? { 'x-admin-password': settings.ownerPassword } : {}),
-      },
+      headers: getAuthHeaders(),
       body: JSON.stringify(settings),
     });
     const { data, errorMessage } = await parseApiJsonSafely(res);
     if (data) {
       if (res.ok && data.success && data.settings) {
+        if (typeof data.token === 'string' && data.token) {
+          setStoredOwnerToken(data.token);
+        }
         if (data.settings.googleAppsScriptUrl) {
           setMemoryAppsScriptUrl(data.settings.googleAppsScriptUrl);
         }
@@ -2508,6 +2614,17 @@ export async function apiGuestLookup(
           authLatencyMs: serverLatencyMs,
         };
       }
+      if (res.status === 429 || data.code === 'RATE_LIMITED') {
+        return {
+          success: false,
+          errorCode: 'RATE_LIMITED',
+          message:
+            data.message ||
+            'Bạn đã tra cứu sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.',
+          clientMeta: serverClientMeta,
+          authLatencyMs: serverLatencyMs,
+        };
+      }
       if (res.status === 404 || res.status === 400) {
         if (!isSilent) {
           const env = clientEnv || getAuditEnvironmentContext();
@@ -2606,11 +2723,19 @@ export async function apiGuestReportPayment(
   transactions?: Transaction[];
   message?: string;
 }> {
-  const cleanPin = pin.trim();
+  const cleanPin = (pin || '').trim();
+  const rawAmount = Number(amount);
+  if (!cleanPin || !Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 10_000_000_000) {
+    return {
+      success: false,
+      message: 'Số tiền thanh toán không hợp lệ (phải lớn hơn 0).',
+    };
+  }
+  const safeAmount = Math.round(rawAmount);
   const cleanPinLower = cleanPin.toLowerCase();
   const debtorObj = loadDebtors().find((d) => d.pin.trim().toLowerCase() === cleanPinLower);
   const currentStats = debtorObj ? getDebtorAuditStats(debtorObj.id, loadTransactions()) : { balance: 0, txCount: 0 };
-  const projectedBalance = currentStats.balance - amount;
+  const projectedBalance = currentStats.balance - safeAmount;
   const clientAuditLogId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const clientEnv = getAuditEnvironmentContext();
 
@@ -2620,7 +2745,7 @@ export async function apiGuestReportPayment(
     extra?: { auditLogId?: string; skipRemoteSync?: boolean }
   ) => {
     try {
-      const amountStr = fmtMoney(amount);
+      const amountStr = fmtMoney(safeAmount);
       const reportBeforeState = `Dư nợ trước báo CK: ${fmtMoney(currentStats.balance)} (${currentStats.txCount} GD)`;
       const reportAfterState = `Đã báo CK ${amountStr} · Dư nợ dự kiến: ${fmtMoney(projectedBalance)}`;
       const reportChanges: AuditChangeDetail[] = [
@@ -2638,13 +2763,13 @@ export async function apiGuestReportPayment(
           description: `Khách "${debtorName || 'Người nợ'}" vừa báo đã chuyển khoản ${amountStr} (PIN: ${cleanPin})${note ? ` · Nội dung: "${note}"` : ''}${billImage ? ' · Có đính kèm ảnh biên lai' : ''}. Dư nợ: ${fmtMoney(currentStats.balance)} → ${fmtMoney(projectedBalance)}.`,
           debtorId,
           debtorName,
-          amount,
+          amount: safeAmount,
           beforeState: reportBeforeState,
           afterState: reportAfterState,
           changes: reportChanges,
           metadata: {
             pin: cleanPin,
-            amount,
+            amount: safeAmount,
             note: note || '',
             prevBalance: currentStats.balance,
             projectedBalance,
@@ -2669,7 +2794,7 @@ export async function apiGuestReportPayment(
       },
       body: JSON.stringify({
         pin: cleanPin,
-        amount,
+        amount: safeAmount,
         note,
         billImage,
         auditLogId: clientAuditLogId,

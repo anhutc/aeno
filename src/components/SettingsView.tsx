@@ -122,7 +122,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     accountNumber: s.accountNumber || '',
     accountName: s.accountName || '',
     defaultMemoPrefix: '',
-    ownerPassword: s.ownerPassword || 'admin123',
+    ownerPassword: s.ownerPassword || '123456',
     appTitle: s.appTitle || DEFAULT_APP_TITLE,
     appSubtitle: s.appSubtitle || DEFAULT_APP_SUBTITLE,
     shareMessageTemplate: cleanTemplate(s.shareMessageTemplate, DEFAULT_SHARE_MESSAGE),
@@ -162,7 +162,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleRegisterFaceId = async () => {
     setIsBiometricProcessing(true);
-    const pass = formData.ownerPassword || 'admin123';
+    const pass = formData.ownerPassword || '123456';
     const res = await registerBiometrics(pass);
     setIsBiometricProcessing(false);
     if (res.success) {
@@ -307,6 +307,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     isSavingRef.current = true;
     setIsSaving(true);
     try {
+      const passwordChanged =
+        (formData.ownerPassword || '').trim() !== (savedSnapshot.ownerPassword || '').trim();
       const ok = await onSaveSettings(formData);
       if (ok === false) {
         showToast('Không thể lưu cài đặt lên máy chủ. Vui lòng thử lại.', 'error');
@@ -315,7 +317,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const normalized = normalizeSettings(formData);
       setSavedSnapshot(normalized);
       setFormData(normalized);
-      showToast('Đã lưu cài đặt thành công!', 'success');
+      if (passwordChanged && isBiometricEnrolled) {
+        disableBiometrics();
+        setIsBiometricEnrolled(false);
+        showToast('Đã lưu cài đặt! Do mật khẩu quản trị thay đổi, vui lòng kích hoạt lại FaceID nếu cần.', 'info');
+      } else {
+        showToast('Đã lưu cài đặt thành công!', 'success');
+      }
     } catch {
       showToast('Lỗi khi lưu cài đặt! Vui lòng thử lại.', 'error');
     } finally {
@@ -386,7 +394,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ...getSheetsHeaders(),
           Authorization: `Bearer ${token}`,
           'x-owner-token': token,
-          'x-admin-password': formData.ownerPassword || '',
         },
       });
       if (res.ok) {

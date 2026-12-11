@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import QRCode from 'qrcode';
 import {
   DEFAULT_SETTINGS,
@@ -322,29 +323,155 @@ app.use(async (req, _res, next) => {
   next();
 });
 
-const OWNER_TOKEN_PREFIX = 'secret-owner-token-';
-const OWNER_TOKEN = 'secret-owner-token-' + Date.now();
+const SESSION_SIGNING_SECRET =
+  (process.env.SESSION_SECRET || '').trim() ||
+  crypto.randomBytes(32).toString('hex');
+const OWNER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+
+function safeEqualText(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getEffectiveOwnerPassword(dbSettings?: Partial<AppSettings>): string {
+  const envPass = (process.env.OWNER_PASSWORD || '').trim();
+  if (envPass) return envPass;
+  const sheetPass = (dbSettings?.ownerPassword || '').trim();
+  return sheetPass || '123456';
+}
+
+function getPasswordVersionHash(password: string): string {
+  return crypto.createHash('sha256').update(`v1:${password}`).digest('hex').slice(0, 16);
+}
+
+function issueOwnerToken(ownerPassword: string): string {
+  const now = Date.now();
+  const payload = {
+    role: 'owner',
+    iat: now,
+    exp: now + OWNER_TOKEN_TTL_MS,
+    pv: getPasswordVersionHash(ownerPassword),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return `${payloadB64}.${sigB64}`;
+}
+
+function verifyOwnerToken(token: string, currentOwnerPassword: string): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return false;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  if (!safeEqualText(sigB64, expectedSig)) return false;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (parsed?.role !== 'owner') return false;
+    if (typeof parsed?.exp !== 'number' || Date.now() > parsed.exp) return false;
+    if (
+      typeof parsed?.pv !== 'string' ||
+      !safeEqualText(parsed.pv, getPasswordVersionHash(currentOwnerPassword))
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(bucket: string, key: string, maxAttempts: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const compositeKey = `${bucket}:${key}`;
+  const entry = rateLimitStore.get(compositeKey);
+  if (!entry || now >= entry.resetAt) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxAttempts) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordRateLimitHit(bucket: string, key: string, windowMs: number): void {
+  const now = Date.now();
+  const compositeKey = `${bucket}:${key}`;
+  const entry = rateLimitStore.get(compositeKey);
+  if (!entry || now >= entry.resetAt) {
+    rateLimitStore.set(compositeKey, { count: 1, resetAt: now + windowMs });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function resetRateLimit(bucket: string, key: string): void {
+  rateLimitStore.delete(`${bucket}:${key}`);
+}
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return true;
+    }
+  }
+  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) {
+    return true;
+  }
+  return false;
+}
+
+function isSafeExternalUrl(rawUrl: string, allowedHosts?: string[]): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (allowedHosts && allowedHosts.length > 0) {
+      if (parsed.protocol !== 'https:') return false;
+      return allowedHosts.includes(parsed.hostname.toLowerCase());
+    }
+    return !isPrivateOrLocalHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function isAuthorizedOwnerRequest(req: express.Request): boolean {
   const authHeader = req.headers['authorization'] || req.headers['x-owner-token'];
-  const token = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/, '').trim() : '';
+  const token = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
   const db = getDatabase();
-  const currentOwnerPassword = (db.settings?.ownerPassword || '123456').trim();
-  const adminPasswordHeader = typeof req.headers['x-admin-password'] === 'string' ? req.headers['x-admin-password'].trim() : '';
-  const bodyPassword = typeof req.body?.ownerPassword === 'string' ? req.body.ownerPassword.trim() : '';
-
-  return Boolean(
-    (typeof token === 'string' &&
-      token.length > 0 &&
-      (token.startsWith(OWNER_TOKEN_PREFIX) ||
-        token === 'sheets-owner-session' ||
-        token === 'local-owner-session')) ||
-      (currentOwnerPassword && (token === currentOwnerPassword || token.toLowerCase() === currentOwnerPassword.toLowerCase())) ||
-      (currentOwnerPassword &&
-        (adminPasswordHeader === currentOwnerPassword ||
-          adminPasswordHeader.toLowerCase() === currentOwnerPassword.toLowerCase())) ||
-      (currentOwnerPassword && bodyPassword && bodyPassword === currentOwnerPassword)
-  );
+  const currentOwnerPassword = getEffectiveOwnerPassword(db.settings);
+  return verifyOwnerToken(token, currentOwnerPassword);
 }
 
 const authMiddleware = (
@@ -355,7 +482,7 @@ const authMiddleware = (
   if (isAuthorizedOwnerRequest(req)) {
     return next();
   }
-  return res.status(401).json({ success: false, message: 'Yêu cầu mật khẩu chủ sổ!' });
+  return res.status(401).json({ success: false, message: 'Yêu cầu xác thực quyền chủ sổ!' });
 };
 
 // --- REAL-TIME MULTI-DEVICE SYNC ENGINE (SSE + REVISION) ---
@@ -482,10 +609,13 @@ async function processAndOffloadBillImage(
     }
 
     let ext = '.jpg';
-    if (mimeType.includes('png')) ext = '.png';
-    else if (mimeType.includes('webp')) ext = '.webp';
-    else if (mimeType.includes('gif')) ext = '.gif';
-    else if (mimeType.includes('svg')) ext = '.svg';
+    const normalizedMime = mimeType.toLowerCase();
+    if (normalizedMime === 'image/png') ext = '.png';
+    else if (normalizedMime === 'image/webp') ext = '.webp';
+    else if (normalizedMime === 'image/gif') ext = '.gif';
+    else if (normalizedMime !== 'image/jpeg' && normalizedMime !== 'image/jpg') {
+      throw new Error('Định dạng ảnh không được hỗ trợ');
+    }
 
     const imageId = `bill_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const safeFilename = `${imageId}${ext}`;
@@ -493,7 +623,11 @@ async function processAndOffloadBillImage(
 
     // 1. Local cache when writable
     try {
-      fs.writeFileSync(path.join(UPLOADS_DIR, safeFilename), buffer);
+      const targetFilePath = path.resolve(UPLOADS_DIR, safeFilename);
+      const baseDir = path.resolve(UPLOADS_DIR);
+      if (targetFilePath.startsWith(baseDir + path.sep)) {
+        fs.writeFileSync(targetFilePath, buffer);
+      }
     } catch {
       // ignore on read-only serverless
     }
@@ -515,12 +649,16 @@ async function processAndOffloadBillImage(
   }
 }
 
-app.post('/api/upload-image', async (req, res) => {
+app.post('/api/upload-image', authMiddleware, async (req, res) => {
   try {
     const reqUrl = resolveRequestScriptUrl(req);
     const { image, mimeType: providedMimeType } = req.body || {};
-    if (!image || typeof image !== 'string') {
+    if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
       return res.status(400).json({ success: false, message: 'Dữ liệu hình ảnh không hợp lệ' });
+    }
+    const lowerPrefix = image.slice(0, 64).toLowerCase();
+    if (lowerPrefix.includes('svg')) {
+      return res.status(400).json({ success: false, message: 'Không hỗ trợ định dạng ảnh SVG' });
     }
 
     const imageUrl = await processAndOffloadBillImage(image, providedMimeType, reqUrl);
@@ -553,7 +691,7 @@ app.get('/api/images/gdrive_:fileId', async (req, res) => {
       try {
         const up = await fetch(url, { redirect: 'follow' });
         const contentType = up.headers.get('content-type') || '';
-        if (up.ok && contentType.startsWith('image/')) {
+        if (up.ok && contentType.startsWith('image/') && !contentType.includes('svg')) {
           const buf = Buffer.from(await up.arrayBuffer());
           res.setHeader('Content-Type', contentType);
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -573,12 +711,15 @@ app.get('/api/images/gdrive_:fileId', async (req, res) => {
 app.get('/api/images/:filename', async (req, res) => {
   try {
     const safeFilename = path.basename(req.params.filename);
-    const localFilePath = path.join(UPLOADS_DIR, safeFilename);
+    const baseDir = path.resolve(UPLOADS_DIR);
+    const localFilePath = path.resolve(baseDir, safeFilename);
+    if (!localFilePath.startsWith(baseDir + path.sep)) {
+      return res.status(400).send('Invalid filename');
+    }
     const getContentType = (fn: string) => {
       if (fn.endsWith('.png')) return 'image/png';
       if (fn.endsWith('.webp')) return 'image/webp';
       if (fn.endsWith('.gif')) return 'image/gif';
-      if (fn.endsWith('.svg')) return 'image/svg+xml';
       return 'image/jpeg';
     };
 
@@ -690,7 +831,7 @@ app.get('/api/proxy-vietqr', async (req, res) => {
       }
     }
 
-    if (!finalDataUrl && rawUrl) {
+    if (!finalDataUrl && rawUrl && isSafeExternalUrl(rawUrl, ['img.vietqr.io', 'api.vietqr.io'])) {
       try {
         const upstreamRes = await fetch(rawUrl);
         if (upstreamRes.ok) {
@@ -853,7 +994,19 @@ function extractRequestClientInfo(req: express.Request) {
 app.post('/api/auth/login', async (req, res) => {
   const startedAt = Date.now();
   const clientMeta = extractRequestClientInfo(req);
+  const ipKey = clientMeta.clientIp || 'unknown';
   try {
+    const rl = checkRateLimit('owner_login', ipKey, 10, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: 'RATE_LIMITED',
+        message: `Bạn đã thử sai quá nhiều lần. Vui lòng đợi ${rl.retryAfterSec} giây rồi thử lại.`,
+        clientMeta,
+        authLatencyMs: Date.now() - startedAt,
+      });
+    }
+
     const { password, methodHint, auditLogId, clientEnv } = req.body || {};
     const inputPass = String(password || '').trim();
     const reqUrl = resolveRequestScriptUrl(req);
@@ -891,16 +1044,8 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const db = getDatabase();
-    let correctPassword = (db.settings?.ownerPassword || '').trim();
-    let ownerPhone = (db.settings?.ownerPhone || '').trim();
-
-    const cleanInput = inputPass.toLowerCase();
-    let cleanPhone = ownerPhone.replace(/[\s.-]+/g, '');
-    const cleanInputPhone = inputPass.replace(/[\s.-]+/g, '');
-
-    let isPasswordMatch = Boolean(correctPassword && (inputPass === correctPassword || cleanInput === correctPassword.toLowerCase()));
-    let isPhoneMatch = Boolean(ownerPhone && cleanInputPhone === cleanPhone);
-    let isMatched = isPasswordMatch || isPhoneMatch;
+    let effectivePassword = getEffectiveOwnerPassword(db.settings);
+    let isMatched = safeEqualText(inputPass, effectivePassword);
 
     if (!isMatched && Date.now() - lastSettingsSyncAt > 8000) {
       try {
@@ -909,26 +1054,16 @@ app.post('/api/auth/login', async (req, res) => {
         isSheetsSettingsLoaded = true;
         lastSettingsSyncAt = Date.now();
         clearSheetsError();
-        const rPass = (freshSettings.ownerPassword || '').trim();
-        const rPhone = (freshSettings.ownerPhone || '').trim();
-        cleanPhone = rPhone.replace(/[\s.-]+/g, '');
-        isPasswordMatch = Boolean(rPass && (inputPass === rPass || cleanInput === rPass.toLowerCase()));
-        isPhoneMatch = Boolean(rPhone && cleanInputPhone === cleanPhone);
-        if (isPasswordMatch || isPhoneMatch) {
-          isMatched = true;
-        }
-        correctPassword = rPass;
+        effectivePassword = getEffectiveOwnerPassword(db.settings);
+        isMatched = safeEqualText(inputPass, effectivePassword);
       } catch (err: any) {
         recordSheetsError(err);
       }
     }
 
-    if (!isMatched && (!correctPassword || correctPassword === '123456') && inputPass === '123456') {
-      isMatched = true;
-      isPasswordMatch = true;
-    }
-
     if (isMatched) {
+      resetRateLimit('owner_login', ipKey);
+
       // Ensure full workspace data is hydrated in server RAM (reusing any in-flight preload)
       if (!isSheetsDataLoaded) {
         await ensureSheetsDataSync(false, reqUrl);
@@ -936,7 +1071,7 @@ app.post('/api/auth/login', async (req, res) => {
 
       const authedDb = getDatabase();
       const authLatencyMs = Date.now() - startedAt;
-      const matchedBy = isPhoneMatch ? 'Số điện thoại chủ sổ' : 'Mật khẩu quản trị';
+      const matchedBy = 'Mật khẩu quản trị';
       const usedMethod = methodHint === 'FACE_ID' ? 'FaceID / Sinh trắc học' : matchedBy;
       const loginStats = {
         debtorsCount: Array.isArray(authedDb.debtors) ? authedDb.debtors.length : 0,
@@ -985,9 +1120,11 @@ app.post('/api/auth/login', async (req, res) => {
         { scriptUrl: cfg.appsScriptUrl, flushWaitMs: 1800 }
       );
 
+      const sessionToken = issueOwnerToken(getEffectiveOwnerPassword(authedDb.settings));
+
       return res.json({
         success: true,
-        token: OWNER_TOKEN,
+        token: sessionToken,
         settings: authedDb.settings,
         sheetsDataLoaded: isSheetsDataLoaded,
         ...(isSheetsDataLoaded
@@ -1005,6 +1142,7 @@ app.post('/api/auth/login', async (req, res) => {
       });
     }
 
+    recordRateLimitHit('owner_login', ipKey, 5 * 60 * 1000);
     return res.status(401).json({
       success: false,
       code: 'INVALID_CREDENTIALS',
@@ -1274,10 +1412,23 @@ app.delete('/api/owner/debtor/:id', authMiddleware, async (req, res) => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
       db.debtors = db.debtors.filter((d) => d.id !== id);
       db.transactions = db.transactions.filter((tx) => tx.debtorId !== id);
+      const activePartyIds = new Set(db.transactions.map((tx) => tx.partyId).filter(Boolean));
+      db.parties = db.parties
+        .map((p) => ({
+          ...p,
+          participantDebtorIds: (p.participantDebtorIds || []).filter((pid) => pid !== id),
+          ...(p.payerDebtorId === id ? { payerDebtorId: undefined } : {}),
+        }))
+        .filter((p) => activePartyIds.has(p.id) || (p.participantDebtorIds || []).length > 0 || Boolean(p.payerDebtorId));
       await persistFullStateToSheets(db, targetUrl);
-      return { debtors: db.debtors, transactions: db.transactions };
+      return { debtors: db.debtors, transactions: db.transactions, parties: db.parties };
     });
-    return res.json({ success: true, debtors: result.debtors, transactions: result.transactions });
+    return res.json({
+      success: true,
+      debtors: result.debtors,
+      transactions: result.transactions,
+      parties: result.parties,
+    });
   } catch (err: any) {
     const info = recordSheetsError(err);
     return res.status(503).json({
@@ -1291,19 +1442,32 @@ app.delete('/api/owner/debtor/:id', authMiddleware, async (req, res) => {
 app.post('/api/owner/transaction', authMiddleware, async (req, res) => {
   const reqUrl = resolveRequestScriptUrl(req);
   const { id, debtorId, type, amount, date, note, category, billImage, partyId } = req.body || {};
-  if (!debtorId || !amount || !date) {
-    return res.status(400).json({ success: false, message: 'Thiếu thông tin giao dịch' });
+  const numericAmount = Number(amount);
+  const cleanDate = typeof date === 'string' ? date.trim() : '';
+  if (
+    !debtorId ||
+    typeof debtorId !== 'string' ||
+    (type !== 'ADD' && type !== 'SUB') ||
+    !Number.isFinite(numericAmount) ||
+    numericAmount <= 0 ||
+    numericAmount > 10_000_000_000 ||
+    !cleanDate
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Thông tin giao dịch không hợp lệ (Số tiền phải lớn hơn 0, đúng loại và có ngày ghi nhận)',
+    });
   }
 
   const processedBillImage = await processAndOffloadBillImage(billImage, undefined, reqUrl);
   const txId = id || `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const newTx: Transaction = {
     id: txId,
-    debtorId,
+    debtorId: debtorId.trim(),
     type,
-    amount: Number(amount),
-    date,
-    note: note || '',
+    amount: Math.round(numericAmount),
+    date: cleanDate,
+    note: typeof note === 'string' ? note : '',
     category: category || 'SINGLE',
     ...(processedBillImage ? { billImage: processedBillImage } : {}),
     ...(partyId ? { partyId } : {}),
@@ -1313,7 +1477,7 @@ app.post('/api/owner/transaction', authMiddleware, async (req, res) => {
   try {
     const result = await withSheetsWriteLock(async () => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
-      if (!db.debtors.some((d) => d.id === debtorId)) {
+      if (!db.debtors.some((d) => d.id === newTx.debtorId)) {
         throw new RouteValidationError(
           404,
           'Người nợ này không còn tồn tại (có thể đã bị xóa trên thiết bị khác). Hãy tải lại dữ liệu.'
@@ -1347,6 +1511,19 @@ app.put('/api/owner/transaction/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
   const { type, amount, date, note, category, billImage, debtorId, partyId, customNote } = req.body || {};
 
+  if (type !== undefined && type !== 'ADD' && type !== 'SUB') {
+    return res.status(400).json({ success: false, message: 'Loại giao dịch không hợp lệ' });
+  }
+  if (amount !== undefined) {
+    const parsedAmt = Number(amount);
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0 || parsedAmt > 10_000_000_000) {
+      return res.status(400).json({ success: false, message: 'Số tiền giao dịch phải lớn hơn 0' });
+    }
+  }
+  if (date !== undefined && (typeof date !== 'string' || !date.trim())) {
+    return res.status(400).json({ success: false, message: 'Ngày giao dịch không hợp lệ' });
+  }
+
   let processedNewBillImage: string | undefined;
   let hasBillImageField = false;
   if (billImage !== undefined) {
@@ -1359,21 +1536,30 @@ app.put('/api/owner/transaction/:id', authMiddleware, async (req, res) => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
       const index = db.transactions.findIndex((t) => t.id === id);
       const existing: Partial<Transaction> = index !== -1 ? db.transactions[index] : {};
-      const targetDebtorId = debtorId || existing.debtorId || '';
-      if (targetDebtorId && !db.debtors.some((d) => d.id === targetDebtorId)) {
+      const targetDebtorId = (debtorId || existing.debtorId || '').trim();
+      if (!targetDebtorId || !db.debtors.some((d) => d.id === targetDebtorId)) {
         throw new RouteValidationError(
           404,
           'Không thể cập nhật vì người nợ không còn tồn tại (có thể đã bị xóa trên thiết bị khác).'
         );
       }
 
+      const finalAmount = amount !== undefined ? Math.round(Number(amount)) : Math.round(Number(existing.amount || 0));
+      const finalType = type || existing.type || 'ADD';
+      if (!Number.isFinite(finalAmount) || finalAmount <= 0 || finalAmount > 10_000_000_000) {
+        throw new RouteValidationError(400, 'Số tiền giao dịch phải lớn hơn 0');
+      }
+      if (finalType !== 'ADD' && finalType !== 'SUB') {
+        throw new RouteValidationError(400, 'Loại giao dịch không hợp lệ');
+      }
+
       const updatedTx: Transaction = {
         ...existing,
         id,
-        type: type || existing.type || 'ADD',
-        amount: amount !== undefined ? Number(amount) : Number(existing.amount || 0),
-        date: date || existing.date || new Date().toISOString().split('T')[0],
-        note: note !== undefined ? note : existing.note || '',
+        type: finalType,
+        amount: finalAmount,
+        date: (date !== undefined ? date.trim() : existing.date) || new Date().toISOString().split('T')[0],
+        note: note !== undefined ? String(note) : existing.note || '',
         category: category !== undefined ? category : existing.category || 'SINGLE',
         debtorId: targetDebtorId,
         createdAt: existing.createdAt || req.body?.createdAt || new Date().toISOString(),
@@ -1451,7 +1637,29 @@ app.post('/api/owner/clean-orphans', authMiddleware, async (req, res) => {
       const debtorIdSet = new Set(db.debtors.map((d) => d.id));
       const orphans = db.transactions.filter((t) => !debtorIdSet.has(t.debtorId));
 
-      if (orphans.length === 0) {
+      const remainingTxs = db.transactions.filter((t) => debtorIdSet.has(t.debtorId));
+      const activePartyIds = new Set(remainingTxs.map((t) => t.partyId).filter(Boolean));
+      let partyCleanupCount = 0;
+      const cleanedParties = db.parties
+        .map((p) => {
+          const validParticipants = (p.participantDebtorIds || []).filter((pid) => debtorIdSet.has(pid));
+          const payerValid = !p.payerDebtorId || debtorIdSet.has(p.payerDebtorId);
+          if (validParticipants.length !== (p.participantDebtorIds || []).length || !payerValid) {
+            partyCleanupCount++;
+          }
+          return {
+            ...p,
+            participantDebtorIds: validParticipants,
+            ...(payerValid ? {} : { payerDebtorId: undefined }),
+          };
+        })
+        .filter((p) => {
+          const keep = activePartyIds.has(p.id) || (p.participantDebtorIds || []).length > 0 || Boolean(p.payerDebtorId);
+          if (!keep) partyCleanupCount++;
+          return keep;
+        });
+
+      if (orphans.length === 0 && partyCleanupCount === 0) {
         saveDatabase(db);
         isSheetsDataLoaded = true;
         lastFullSyncAt = Date.now();
@@ -1470,12 +1678,13 @@ app.post('/api/owner/clean-orphans', authMiddleware, async (req, res) => {
       } catch {
         // ignore
       }
-      db.transactions = db.transactions.filter((t) => debtorIdSet.has(t.debtorId));
+      db.transactions = remainingTxs;
+      db.parties = cleanedParties;
       await persistFullStateToSheets(db, targetUrl);
       return {
         success: true,
         removedCount: orphans.length,
-        message: `Đã dọn dẹp thành công ${orphans.length} giao dịch mồ côi trên Google Sheets!`,
+        message: `Đã dọn dẹp thành công ${orphans.length} giao dịch mồ côi${partyCleanupCount > 0 ? ` và ${partyCleanupCount} liên kết nhóm cũ` : ''} trên Google Sheets!`,
         debtorsCount: db.debtors.length,
         transactionsCount: db.transactions.length,
       };
@@ -1494,8 +1703,36 @@ app.post('/api/owner/clean-orphans', authMiddleware, async (req, res) => {
 app.post('/api/owner/party-split', authMiddleware, async (req, res) => {
   const reqUrl = resolveRequestScriptUrl(req);
   const { party, transactions: newTxs } = req.body || {};
-  if (!party || !Array.isArray(newTxs)) {
-    return res.status(400).json({ success: false, message: 'Dữ liệu chia tiền không hợp lệ' });
+  const partyTotalAmt = Number(party?.totalAmount);
+  const partySplitAmt = Number(party?.splitAmountPerPerson);
+  const hasInvalidSubTx = !Array.isArray(newTxs) || newTxs.length === 0 || newTxs.some((tx: any) => {
+    const amt = Number(tx?.amount);
+    return (
+      !tx?.debtorId ||
+      typeof tx.debtorId !== 'string' ||
+      (tx.type !== 'ADD' && tx.type !== 'SUB') ||
+      !Number.isFinite(amt) ||
+      amt <= 0 ||
+      amt > 10_000_000_000
+    );
+  });
+
+  if (
+    !party ||
+    typeof party.name !== 'string' ||
+    !party.name.trim() ||
+    !Number.isFinite(partyTotalAmt) ||
+    partyTotalAmt <= 0 ||
+    partyTotalAmt > 10_000_000_000 ||
+    !Number.isFinite(partySplitAmt) ||
+    partySplitAmt <= 0 ||
+    partySplitAmt > 10_000_000_000 ||
+    hasInvalidSubTx
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Dữ liệu chia tiền không hợp lệ (Tên, tổng tiền và các khoản chia phải lớn hơn 0)',
+    });
   }
 
   const partyId = party.id || `party-${Date.now()}`;
@@ -1506,6 +1743,9 @@ app.post('/api/owner/party-split', authMiddleware, async (req, res) => {
   const savedParty: PartySplit = {
     ...party,
     id: partyId,
+    name: party.name.trim(),
+    totalAmount: Math.round(partyTotalAmt),
+    splitAmountPerPerson: Math.round(partySplitAmt),
     ...(processedPartyImage ? { billImage: processedPartyImage } : {}),
     createdAt: party.createdAt || new Date().toISOString(),
   };
@@ -1514,6 +1754,8 @@ app.post('/api/owner/party-split', authMiddleware, async (req, res) => {
     ...tx,
     id: tx.id || `tx-party-${partyId}-${tx.debtorId || idx}`,
     partyId,
+    debtorId: String(tx.debtorId).trim(),
+    amount: Math.round(Number(tx.amount)),
     ...(processedPartyImage && !tx.billImage ? { billImage: processedPartyImage } : {}),
     createdAt: tx.createdAt || new Date().toISOString(),
   }));
@@ -1528,6 +1770,15 @@ app.post('/api/owner/party-split', authMiddleware, async (req, res) => {
           parties: db.parties,
           transactions: db.transactions,
         };
+      }
+
+      const debtorIdSet = new Set(db.debtors.map((d) => d.id));
+      const missingDebtorTx = savedTransactions.find((tx) => !debtorIdSet.has(tx.debtorId));
+      if (missingDebtorTx) {
+        throw new RouteValidationError(
+          404,
+          'Một hoặc nhiều thành viên trong cuộc vui không còn tồn tại. Hãy tải lại dữ liệu.'
+        );
       }
 
       db.parties.unshift(savedParty);
@@ -1547,6 +1798,13 @@ app.post('/api/owner/party-split', authMiddleware, async (req, res) => {
       transactions: result.transactions,
     });
   } catch (err: any) {
+    if (err instanceof RouteValidationError) {
+      return res.status(err.status).json({
+        success: false,
+        ...(err.code ? { code: err.code } : {}),
+        message: err.message,
+      });
+    }
     const info = recordSheetsError(err);
     return res.status(503).json({
       success: false,
@@ -1583,8 +1841,36 @@ app.put('/api/owner/party-split/:id', authMiddleware, async (req, res) => {
   const reqUrl = resolveRequestScriptUrl(req);
   const { id } = req.params;
   const { party, transactions: newTxs } = req.body || {};
-  if (!party || !Array.isArray(newTxs)) {
-    return res.status(400).json({ success: false, message: 'Dữ liệu chia tiền không hợp lệ' });
+  const partyTotalAmt = Number(party?.totalAmount);
+  const partySplitAmt = Number(party?.splitAmountPerPerson);
+  const hasInvalidSubTx = !Array.isArray(newTxs) || newTxs.length === 0 || newTxs.some((tx: any) => {
+    const amt = Number(tx?.amount);
+    return (
+      !tx?.debtorId ||
+      typeof tx.debtorId !== 'string' ||
+      (tx.type !== 'ADD' && tx.type !== 'SUB') ||
+      !Number.isFinite(amt) ||
+      amt <= 0 ||
+      amt > 10_000_000_000
+    );
+  });
+
+  if (
+    !party ||
+    typeof party.name !== 'string' ||
+    !party.name.trim() ||
+    !Number.isFinite(partyTotalAmt) ||
+    partyTotalAmt <= 0 ||
+    partyTotalAmt > 10_000_000_000 ||
+    !Number.isFinite(partySplitAmt) ||
+    partySplitAmt <= 0 ||
+    partySplitAmt > 10_000_000_000 ||
+    hasInvalidSubTx
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Dữ liệu cập nhật chia tiền không hợp lệ (Tên, tổng tiền và các khoản chia phải lớn hơn 0)',
+    });
   }
 
   const processedPartyImage = party.billImage
@@ -1594,10 +1880,22 @@ app.put('/api/owner/party-split/:id', authMiddleware, async (req, res) => {
   try {
     const result = await withSheetsWriteLock(async () => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
+      const debtorIdSet = new Set(db.debtors.map((d) => d.id));
+      const missingDebtorTx = newTxs.find((tx: any) => !debtorIdSet.has(String(tx.debtorId).trim()));
+      if (missingDebtorTx) {
+        throw new RouteValidationError(
+          404,
+          'Một hoặc nhiều thành viên trong cuộc vui không còn tồn tại. Hãy tải lại dữ liệu.'
+        );
+      }
+
       const existingIndex = db.parties.findIndex((p) => p.id === id);
       const updatedParty: PartySplit = {
         ...party,
         id,
+        name: party.name.trim(),
+        totalAmount: Math.round(partyTotalAmt),
+        splitAmountPerPerson: Math.round(partySplitAmt),
         ...(party.billImage !== undefined ? { billImage: processedPartyImage } : {}),
         createdAt: existingIndex >= 0 ? db.parties[existingIndex].createdAt : new Date().toISOString(),
       };
@@ -1610,6 +1908,8 @@ app.put('/api/owner/party-split/:id', authMiddleware, async (req, res) => {
         ...tx,
         id: tx.id || `tx-party-${id}-${tx.debtorId || idx}`,
         partyId: id,
+        debtorId: String(tx.debtorId).trim(),
+        amount: Math.round(Number(tx.amount)),
         ...(processedPartyImage ? { billImage: processedPartyImage } : {}),
         createdAt: tx.createdAt || new Date().toISOString(),
       }));
@@ -1630,6 +1930,13 @@ app.put('/api/owner/party-split/:id', authMiddleware, async (req, res) => {
       transactions: result.transactions,
     });
   } catch (err: any) {
+    if (err instanceof RouteValidationError) {
+      return res.status(err.status).json({
+        success: false,
+        ...(err.code ? { code: err.code } : {}),
+        message: err.message,
+      });
+    }
     const info = recordSheetsError(err);
     return res.status(503).json({
       success: false,
@@ -1699,7 +2006,8 @@ app.put('/api/owner/settings', authMiddleware, async (req, res) => {
       broadcastSyncEvent('settings');
       return mergedSettings;
     });
-    return res.json({ success: true, settings: savedSettings });
+    const refreshedToken = issueOwnerToken(getEffectiveOwnerPassword(savedSettings));
+    return res.json({ success: true, settings: savedSettings, token: refreshedToken });
   } catch (err: any) {
     const info = recordSheetsError(err);
     return res.status(503).json({
@@ -1725,8 +2033,8 @@ const handleClearAllSampleData = async (req: express.Request, res: express.Respo
   try {
     await withSheetsWriteLock(async () => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
-      const currentOwnerPassword = (db.settings?.ownerPassword || '123456').trim();
-      if (!inputPassword || inputPassword !== currentOwnerPassword) {
+      const currentOwnerPassword = getEffectiveOwnerPassword(db.settings);
+      if (!inputPassword || !safeEqualText(inputPassword, currentOwnerPassword)) {
         throw new RouteValidationError(
           401,
           'Mật khẩu quản trị chủ sổ không đúng. Vui lòng nhập đúng mật khẩu để xác nhận!'
@@ -1762,8 +2070,8 @@ const handleClearAllSampleData = async (req: express.Request, res: express.Respo
   }
 };
 
-app.post('/api/owner/clear-all', handleClearAllSampleData);
-app.post('/api/owner/clear-sample-data', handleClearAllSampleData);
+app.post('/api/owner/clear-all', authMiddleware, handleClearAllSampleData);
+app.post('/api/owner/clear-sample-data', authMiddleware, handleClearAllSampleData);
 
 const handleResetSampleData = async (req: express.Request, res: express.Response) => {
   const reqUrl = resolveRequestScriptUrl(req);
@@ -1779,8 +2087,8 @@ const handleResetSampleData = async (req: express.Request, res: express.Response
   try {
     const result = await withSheetsWriteLock(async () => {
       const { db, targetUrl } = await loadFreshDatabaseForMutation(reqUrl);
-      const currentOwnerPassword = (db.settings?.ownerPassword || '123456').trim();
-      if (!inputPassword || inputPassword !== currentOwnerPassword) {
+      const currentOwnerPassword = getEffectiveOwnerPassword(db.settings);
+      if (!inputPassword || !safeEqualText(inputPassword, currentOwnerPassword)) {
         throw new RouteValidationError(
           401,
           'Mật khẩu quản trị chủ sổ không đúng. Vui lòng nhập đúng mật khẩu để xác nhận!'
@@ -1821,8 +2129,8 @@ const handleResetSampleData = async (req: express.Request, res: express.Response
   }
 };
 
-app.post('/api/owner/reset-sample', handleResetSampleData);
-app.post('/api/owner/reset-sample-data', handleResetSampleData);
+app.post('/api/owner/reset-sample', authMiddleware, handleResetSampleData);
+app.post('/api/owner/reset-sample-data', authMiddleware, handleResetSampleData);
 
 function toEntityTimestampMs(item: any): number {
   const raw = item?.updatedAt || item?.createdAt || item?.date || '';
@@ -2032,8 +2340,8 @@ app.post('/api/owner/sync-now', authMiddleware, handleSyncAllData);
 
 app.post('/api/owner/sync/external', authMiddleware, async (req, res) => {
   const { url, apiKey, mode } = req.body || {};
-  if (!url) {
-    return res.status(400).json({ success: false, message: 'Thiếu URL máy chủ đồng bộ' });
+  if (!url || typeof url !== 'string' || !isSafeExternalUrl(url)) {
+    return res.status(400).json({ success: false, message: 'URL máy chủ đồng bộ không hợp lệ hoặc không được phép' });
   }
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2845,8 +3153,29 @@ async function recordServerAuditLog(
   return clean;
 }
 
+const GUEST_ALLOWED_AUDIT_ACTIONS = new Set([
+  'GUEST_LOOKUP',
+  'LOOKUP_FAILED',
+  'GUEST_REPORT',
+  'VIEW_RECEIPT',
+  'SHARE_REMINDER',
+  'EXPORT_STATEMENT',
+  'OPERATION_FAILED',
+]);
+
 app.post('/api/audit-logs/push', async (req, res) => {
   try {
+    const reqClientInfo = extractRequestClientInfo(req);
+    const ipKey = reqClientInfo.clientIp || 'unknown';
+    const isOwner = isAuthorizedOwnerRequest(req);
+    if (!isOwner) {
+      const rl = checkRateLimit('audit_push', ipKey, 40, 60 * 1000);
+      if (!rl.allowed) {
+        return res.status(429).json({ success: false, message: 'Quá nhiều yêu cầu ghi nhật ký.' });
+      }
+      recordRateLimitHit('audit_push', ipKey, 60 * 1000);
+    }
+
     const reqUrl = resolveRequestScriptUrl(req);
     const rawList = Array.isArray(req.body?.logs)
       ? req.body.logs
@@ -2854,12 +3183,14 @@ app.post('/api/audit-logs/push', async (req, res) => {
       ? [req.body.log]
       : [];
 
-    const reqClientInfo = extractRequestClientInfo(req);
     const clearedAtMs = getEffectiveServerAuditClearedAtMs();
     const validLogs: AuditLog[] = [];
     for (const raw of rawList.slice(0, 50)) {
       const clean = sanitizeAuditLogInput(raw);
       if (clean) {
+        if (!isOwner && !GUEST_ALLOWED_AUDIT_ACTIONS.has(clean.action)) {
+          continue;
+        }
         const cleanMs = parseServerAuditTimestampMs(clean.timestamp, clean.id);
         // Only reject stale logs genuinely recorded more than 2 minutes before audit clear.
         // Minor device clock skew for live events is normalized just past the clear watermark.
@@ -3081,7 +3412,19 @@ app.get('/api/owner/audit-logs', authMiddleware, async (req, res) => {
 app.post('/api/guest/lookup', async (req, res) => {
   const startedAt = Date.now();
   const clientMeta = extractRequestClientInfo(req);
+  const ipKey = clientMeta.clientIp || 'unknown';
   try {
+    const rl = checkRateLimit('guest_lookup', ipKey, 15, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: 'RATE_LIMITED',
+        message: `Bạn đã tra cứu sai quá nhiều lần. Vui lòng đợi ${rl.retryAfterSec} giây rồi thử lại.`,
+        clientMeta,
+        authLatencyMs: Date.now() - startedAt,
+      });
+    }
+
     const reqUrl = resolveRequestScriptUrl(req);
     const { pin, fresh, silent, auditLogId, clientEnv } = req.body || {};
     const isSilent = Boolean(silent);
@@ -3154,6 +3497,7 @@ app.post('/api/guest/lookup', async (req, res) => {
     const authLatencyMs = Date.now() - startedAt;
 
     if (!targetDebtor) {
+      recordRateLimitHit('guest_lookup', ipKey, 5 * 60 * 1000);
       let failedAuditLogId: string | undefined;
       if (!isSilent) {
         const maskedPin = cleanPin.length > 2 ? `${cleanPin.slice(0, 1)}***${cleanPin.slice(-1)}` : '***';
@@ -3199,6 +3543,8 @@ app.post('/api/guest/lookup', async (req, res) => {
         ...(failedAuditLogId ? { auditLogId: failedAuditLogId } : {}),
       });
     }
+
+    resetRateLimit('guest_lookup', ipKey);
 
     const debtorTransactions = sourceTransactions
       .filter((tx) => tx.debtorId === targetDebtor!.id)
@@ -3355,12 +3701,21 @@ app.post('/api/guest/report-payment', async (req, res) => {
     const reqUrl = resolveRequestScriptUrl(req);
     const { pin, amount, note, billImage, auditLogId, clientEnv } = req.body || {};
     const safeEnv = clientEnv && typeof clientEnv === 'object' ? clientEnv : {};
-    if (!pin || !amount) {
-      return res.status(400).json({ success: false, message: 'Thiếu thông tin thanh toán' });
+    const trimmedPin = typeof pin === 'string' ? pin.trim() : String(pin || '').trim();
+    const rawAmount = Number(amount);
+    if (
+      !trimmedPin ||
+      !Number.isFinite(rawAmount) ||
+      rawAmount <= 0 ||
+      rawAmount > 10_000_000_000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Số tiền thanh toán hoặc mã tra cứu không hợp lệ (số tiền phải lớn hơn 0)',
+      });
     }
 
-    const trimmedPin = String(pin).trim();
-    const numericAmount = Number(amount);
+    const numericAmount = Math.round(rawAmount);
     const processedBillImage = billImage
       ? await processAndOffloadBillImage(billImage, undefined, reqUrl)
       : undefined;

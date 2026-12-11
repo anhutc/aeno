@@ -28,6 +28,8 @@ import {
   Upload,
   Trash2,
   Loader2,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import { Debtor, PartySplit, Transaction, AppSettings } from '../types';
 import { formatVND } from '../utils/vietqr';
@@ -51,6 +53,7 @@ interface SplitBillModalProps {
     transactions: Omit<Transaction, 'id' | 'createdAt'>[]
   ) => Promise<void> | void;
   initialParty?: PartySplit | null;
+  existingTransactions?: Transaction[];
   onSaveDebtor?: (
     debtorData: Omit<Debtor, 'id' | 'createdAt' | 'updatedAt'>,
     editId?: string
@@ -65,13 +68,15 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
   onConfirmSplit,
   onUpdateSplit,
   initialParty,
+  existingTransactions = [],
   onSaveDebtor,
   settings,
 }) => {
   const [name, setName] = useState('Đi ăn Lẩu Bò');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [totalAmount, setTotalAmount] = useState<number>(1200000);
-  const [peopleCountInput, setPeopleCountInput] = useState('4');
+  const [debtorModePeopleCount, setDebtorModePeopleCount] = useState('2');
+  const [extraPeopleCount, setExtraPeopleCount] = useState(0);
   const [payerType, setPayerType] = useState<'ME' | 'DEBTOR' | 'DEBTOR_ASSIGNED'>('ME');
   const [payerDebtorId, setPayerDebtorId] = useState<string>('');
   const [selectedDebtorIds, setSelectedDebtorIds] = useState<string[]>([]);
@@ -109,28 +114,48 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
         setName(initialParty.name || '');
         setDate(initialParty.date || new Date().toISOString().split('T')[0]);
         setTotalAmount(initialParty.totalAmount || 0);
-        // Correctly restore participant count (prioritize totalPeopleCount, then derived from total/split, fallback to participantDebtorIds + includeMe)
+        // Correctly restore participant count and split breakdown
         let participantCount = initialParty.totalPeopleCount;
         if (!participantCount && initialParty.totalAmount > 0 && initialParty.splitAmountPerPerson > 0) {
           const derived = Math.round(initialParty.totalAmount / initialParty.splitAmountPerPerson);
           if (derived > 0) participantCount = derived;
         }
-        if (!participantCount) {
-          participantCount = (initialParty.participantDebtorIds?.length || 0) + (initialParty.includeMe ? 1 : 0);
+        const restoredPayerType = initialParty.payerType || 'ME';
+        const restoredIncludeMe = initialParty.includeMe !== false;
+        const restoredPayerIncluded = initialParty.payerIncluded !== false;
+        const restoredSelectedIds = initialParty.participantDebtorIds || [];
+        const restoredPayerId = initialParty.payerDebtorId || (debtors.length > 0 ? debtors[0].id : '');
+
+        if (restoredPayerType === 'DEBTOR') {
+          setDebtorModePeopleCount(String(Math.max(1, participantCount || 2)));
+          setExtraPeopleCount(0);
+        } else {
+          const otherCount =
+            restoredPayerType === 'DEBTOR_ASSIGNED'
+              ? restoredSelectedIds.filter((id) => id !== restoredPayerId).length
+              : restoredSelectedIds.length;
+          const knownCount =
+            restoredPayerType === 'ME'
+              ? (restoredIncludeMe ? 1 : 0) + otherCount
+              : 1 + (restoredPayerIncluded ? 1 : 0) + otherCount;
+          const restoredExtra = participantCount ? Math.max(0, participantCount - knownCount) : 0;
+          setExtraPeopleCount(restoredExtra);
+          setDebtorModePeopleCount(String(Math.max(2, participantCount || 2)));
         }
-        setPeopleCountInput(String(participantCount || 2));
-        setPayerType(initialParty.payerType || 'ME');
-        setIncludeMe(initialParty.includeMe !== false);
-        setPayerIncluded(initialParty.payerIncluded !== false);
-        setSelectedDebtorIds(initialParty.participantDebtorIds || []);
-        setPayerDebtorId(initialParty.payerDebtorId || (debtors.length > 0 ? debtors[0].id : ''));
+
+        setPayerType(restoredPayerType);
+        setIncludeMe(restoredIncludeMe);
+        setPayerIncluded(restoredPayerIncluded);
+        setSelectedDebtorIds(restoredSelectedIds);
+        setPayerDebtorId(restoredPayerId);
         setBillImage(initialParty.billImage);
         setNoteInput(initialParty.note || '');
       } else {
         setName('');
         setDate(new Date().toISOString().split('T')[0]);
         setTotalAmount(0);
-        setPeopleCountInput('2');
+        setDebtorModePeopleCount('2');
+        setExtraPeopleCount(0);
         setPayerType('ME');
         setIncludeMe(true);
         setPayerIncluded(true);
@@ -221,9 +246,39 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
     }
   };
 
-  const numberOfPeople = Math.max(1, parseInt(peopleCountInput.replace(/\D/g, '') || '1', 10));
+  const otherSelectedIdsForAssigned =
+    payerType === 'DEBTOR_ASSIGNED'
+      ? selectedDebtorIds.filter((id) => id !== payerDebtorId)
+      : selectedDebtorIds;
+
+  const parsedDebtorModeCount = parseInt(debtorModePeopleCount.replace(/\D/g, ''), 10);
+  const effectiveDebtorModeCount =
+    Number.isFinite(parsedDebtorModeCount) && parsedDebtorModeCount >= 1
+      ? Math.min(999, parsedDebtorModeCount)
+      : 2;
+
+  const knownPeopleCount =
+    payerType === 'ME'
+      ? (includeMe ? 1 : 0) + selectedDebtorIds.length
+      : payerType === 'DEBTOR_ASSIGNED'
+      ? 1 + (payerIncluded ? 1 : 0) + otherSelectedIdsForAssigned.length
+      : effectiveDebtorModeCount;
+
+  const numberOfPeople =
+    payerType === 'DEBTOR'
+      ? knownPeopleCount
+      : knownPeopleCount + Math.max(0, extraPeopleCount);
+
   const rawPerPerson = numberOfPeople > 0 ? totalAmount / numberOfPeople : 0;
-  const splitAmountPerPerson = Math.round(rawPerPerson / 1000) * 1000;
+  const roundedToThousand = numberOfPeople > 0 ? Math.round(rawPerPerson / 1000) * 1000 : 0;
+  const splitAmountPerPerson =
+    rawPerPerson > 0
+      ? roundedToThousand > 0
+        ? roundedToThousand
+        : Math.max(1, Math.round(rawPerPerson))
+      : 0;
+  const totalAfterSplit = splitAmountPerPerson * numberOfPeople;
+  const roundingDiff = totalAmount > 0 && numberOfPeople > 0 ? totalAfterSplit - totalAmount : 0;
 
   const handleToggleDebtor = (id: string) => {
     if (selectedDebtorIds.includes(id)) {
@@ -286,12 +341,22 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
       setError('Vui lòng nhập tên cuộc vui (ví dụ: Đi ăn Lẩu Bò)');
       return;
     }
-    if (totalAmount <= 0) {
-      setError('Vui lòng nhập tổng tiền hóa đơn hợp lệ');
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      setError('Vui lòng nhập tổng tiền hóa đơn hợp lệ (> 0)');
       return;
+    }
+    if (payerType === 'DEBTOR') {
+      if (!Number.isFinite(parsedDebtorModeCount) || parsedDebtorModeCount < 1) {
+        setError('Vui lòng nhập tổng số người chia bill hợp lệ (ít nhất 1 người)');
+        return;
+      }
     }
     if (numberOfPeople <= 0) {
       setError('Vui lòng nhập số người tham gia (ít nhất 1 người)');
+      return;
+    }
+    if (splitAmountPerPerson <= 0) {
+      setError('Số tiền chia mỗi người phải lớn hơn 0 đ');
       return;
     }
 
@@ -313,6 +378,13 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
       const otherSelected = selectedDebtorIds.filter((id) => id !== payerDebtorId);
       if (otherSelected.length === 0) {
         setError('Vui lòng chọn ít nhất 1 người cùng tham gia nợ bạn (hoặc bỏ tích "Gán nợ cho tôi" nếu bạn chỉ nợ người đó 1 phần)');
+        return;
+      }
+      const checkPayerUpfront = payerIncluded
+        ? Math.max(0, totalAmount - splitAmountPerPerson)
+        : totalAmount;
+      if (checkPayerUpfront <= 0) {
+        setError('Khoản ứng hộ của người thanh toán phải lớn hơn 0 đ để ghi nhận gán nợ.');
         return;
       }
     }
@@ -376,15 +448,23 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
       ? ownerDisplayName
       : (debtors.find((deb) => deb.id === payerDebtorId)?.name || 'Người này');
 
+    const existingTxMap = new Map(
+      existingTransactions
+        .filter((t) => t.partyId === targetPartyId)
+        .map((t) => [t.id, t.createdAt])
+    );
+    const defaultTxTimestamp = initialParty?.createdAt || new Date().toISOString();
+
     const generatedTransactions: Transaction[] = [];
     if (payerType === 'ME') {
       // "Người nợ tôi": Each selected debtor owes Me (+)
       selectedDebtorIds.forEach((debtorId) => {
+        const txId = `tx-party-${targetPartyId}-${debtorId}`;
         const baseNote = effectiveIncludeMe
           ? `Ăn Chia: ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người)`
           : `Ăn Chia (trả hộ): ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người, ${ownerDisplayName} không tham gia)`;
         generatedTransactions.push({
-          id: `tx-party-${targetPartyId}-${debtorId}`,
+          id: txId,
           partyId: targetPartyId,
           debtorId,
           type: 'ADD',
@@ -402,14 +482,15 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
           partyPayerType: payerType,
           ...(trimmedCustomNote ? { customNote: trimmedCustomNote } : {}),
           ...(billImage ? { billImage } : {}),
-          createdAt: new Date().toISOString(),
+          createdAt: existingTxMap.get(txId) || defaultTxTimestamp,
         });
       });
     } else if (payerType === 'DEBTOR') {
       // "Tôi nợ họ": Debtor paid upfront -> I owe debtor my share (-)
+      const txId = `tx-party-${targetPartyId}-${payerDebtorId}`;
       const baseNote = `${payerName} trả tiền cuộc vui: ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người, phần của Tôi: ${formatVND(splitAmountPerPerson)})`;
       generatedTransactions.push({
-        id: `tx-party-${targetPartyId}-${payerDebtorId}`,
+        id: txId,
         partyId: targetPartyId,
         debtorId: payerDebtorId,
         type: 'SUB',
@@ -427,18 +508,19 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
         partyPayerType: payerType,
         ...(trimmedCustomNote ? { customNote: trimmedCustomNote } : {}),
         ...(billImage ? { billImage } : {}),
-        createdAt: new Date().toISOString(),
+        createdAt: existingTxMap.get(txId) || defaultTxTimestamp,
       });
     } else {
       // "DEBTOR_ASSIGNED": Họ trả bill & gán nợ cho Tôi
-      // 1. Tôi nợ người trả tiền (Nam) số tiền họ đã thanh toán thay cho nhóm
+      // 1. Tôi nợ người trả tiền số tiền họ đã thanh toán thay cho nhóm
       const payerUpfrontAmount = payerIncluded
         ? Math.max(0, totalAmount - splitAmountPerPerson)
         : totalAmount;
+      const payerTxId = `tx-party-${targetPartyId}-payer-${payerDebtorId}`;
 
       const payerBaseNote = `${payerName} trả bill & gán nợ: ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người, ứng hộ: ${formatVND(payerUpfrontAmount)})`;
       generatedTransactions.push({
-        id: `tx-party-${targetPartyId}-payer-${payerDebtorId}`,
+        id: payerTxId,
         partyId: targetPartyId,
         debtorId: payerDebtorId,
         type: 'SUB',
@@ -456,36 +538,37 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
         partyPayerType: payerType,
         ...(trimmedCustomNote ? { customNote: trimmedCustomNote } : {}),
         ...(billImage ? { billImage } : {}),
-        createdAt: new Date().toISOString(),
+        createdAt: existingTxMap.get(payerTxId) || defaultTxTimestamp,
       });
 
       // 2. Từng người bạn được chọn nợ Tôi 1 phần để Tôi đi thu
       selectedDebtorIds
         .filter((debtorId) => debtorId !== payerDebtorId)
         .forEach((debtorId) => {
-        const friendBaseNote = `Ăn Chia (gán nợ từ ${payerName}): ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người)`;
-        generatedTransactions.push({
-          id: `tx-party-${targetPartyId}-${debtorId}`,
-          partyId: targetPartyId,
-          debtorId,
-          type: 'ADD',
-          amount: splitAmountPerPerson,
-          date,
-          note: trimmedCustomNote ? `${friendBaseNote} - ${trimmedCustomNote}` : friendBaseNote,
-          category: 'PARTY_SPLIT',
-          partyTotalAmount: totalAmount,
-          partySplitAmount: splitAmountPerPerson,
-          partyTotalPeople: numberOfPeople,
-          partyParticipants: participantNames,
-          partyPayerName: payerName,
-          partyName: name.trim(),
-          partyIncludeMe: effectiveIncludeMe,
-          partyPayerType: payerType,
-          ...(trimmedCustomNote ? { customNote: trimmedCustomNote } : {}),
-          ...(billImage ? { billImage } : {}),
-          createdAt: new Date().toISOString(),
+          const friendTxId = `tx-party-${targetPartyId}-${debtorId}`;
+          const friendBaseNote = `Ăn Chia (gán nợ từ ${payerName}): ${name.trim()} (Tổng bill: ${formatVND(totalAmount)} chia ${numberOfPeople} người)`;
+          generatedTransactions.push({
+            id: friendTxId,
+            partyId: targetPartyId,
+            debtorId,
+            type: 'ADD',
+            amount: splitAmountPerPerson,
+            date,
+            note: trimmedCustomNote ? `${friendBaseNote} - ${trimmedCustomNote}` : friendBaseNote,
+            category: 'PARTY_SPLIT',
+            partyTotalAmount: totalAmount,
+            partySplitAmount: splitAmountPerPerson,
+            partyTotalPeople: numberOfPeople,
+            partyParticipants: participantNames,
+            partyPayerName: payerName,
+            partyName: name.trim(),
+            partyIncludeMe: effectiveIncludeMe,
+            partyPayerType: payerType,
+            ...(trimmedCustomNote ? { customNote: trimmedCustomNote } : {}),
+            ...(billImage ? { billImage } : {}),
+            createdAt: existingTxMap.get(friendTxId) || defaultTxTimestamp,
+          });
         });
-      });
     }
 
     try {
@@ -757,56 +840,6 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
             />
           </div>
 
-          {/* SỐ NGƯỜI CHIA TIỀN */}
-          <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-2">
-            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-              <label
-                htmlFor="input-party-people-count"
-                className="font-bold text-xs uppercase tracking-wider text-amber-950 flex items-center gap-1.5 shrink-0"
-              >
-                <Users className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  Số Người Chia Tiền (*)
-                  {payerType === 'ME' && !includeMe ? ' (Không tính Tôi)' : ''}:
-                </span>
-              </label>
-              {payerType === 'ME' && selectedDebtorIds.length > 0 && (() => {
-                const suggestedCount = includeMe ? selectedDebtorIds.length + 1 : selectedDebtorIds.length;
-                if (suggestedCount <= 0 || numberOfPeople === suggestedCount) return null;
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setPeopleCountInput(String(suggestedCount))}
-                    className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
-                    title="Tự động điền đúng số người theo danh sách đã chọn"
-                  >
-                    Khớp {suggestedCount} người
-                  </button>
-                );
-              })()}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <input
-                id="input-party-people-count"
-                type="number"
-                min="1"
-                max="999"
-                value={peopleCountInput}
-                onChange={(e) => setPeopleCountInput(e.target.value)}
-                className="w-28 px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl text-center text-lg font-bold font-mono text-amber-950 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs"
-              />
-              <div className="flex-1 text-xs text-amber-900 leading-snug">
-                <strong className="text-base text-amber-950 block font-mono">
-                  {formatVND(splitAmountPerPerson)}
-                </strong>
-                <span className="text-[11px] text-amber-800/80">
-                  Mỗi người ({payerType === 'ME' && !includeMe ? 'chỉ tính người tham gia' : 'đã chia đều'})
-                </span>
-              </div>
-            </div>
-          </div>
-
           {/* TRƯỜNG HỢP CHIA NHÓM: 3 TÌNH HUỐNG THANH TOÁN */}
           <div className="space-y-2">
             <label className="block font-semibold text-slate-700 text-xs uppercase tracking-wider">
@@ -888,13 +921,12 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
           {/* TRƯỜNG HỢP 1 & 2: TÔI TRẢ TIỀN (CÓ THAM GIA HOẶC TRẢ HỘ KHÔNG THAM GIA) */}
           {payerType === 'ME' && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {!includeMe && (
                 <div className="p-2.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start gap-2">
                   <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="leading-snug">
-                    <strong className="font-bold">Chế độ trả hộ (Tôi không tham gia):</strong> Tiền hóa đơn chỉ chia đều cho{' '}
-                    <strong className="font-mono">{numberOfPeople} người tham gia</strong>. Phần của bạn là{' '}
+                    <strong className="font-bold">Chế độ trả hộ (Tôi không tham gia):</strong> Hệ thống tự chia đều theo số người tham gia bạn chọn bên dưới. Phần của bạn là{' '}
                     <strong className="font-mono text-emerald-700">0 đ</strong>.
                   </div>
                 </div>
@@ -994,18 +1026,60 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <span className="text-[11px] text-slate-400 font-mono">
-                              Pass: {d.pin}
-                            </span>
                           </div>
                         </div>
                         <span className="text-xs font-bold text-amber-700 shrink-0 font-mono">
-                          +{formatVND(splitAmountPerPerson)}
+                          {numberOfPeople > 0 ? `+${formatVND(splitAmountPerPerson)}` : '—'}
                         </span>
                       </label>
                     );
                   })
                 )}
+              </div>
+
+              {/* Auto-calculated participant breakdown + optional non-ledger guests stepper */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-white border border-slate-200 rounded-2xl text-xs">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      Tự động chia đều cho <strong className="font-mono text-amber-700">{numberOfPeople} người</strong>
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {includeMe ? 'Tôi (1)' : 'Không tính Tôi'}
+                    {selectedDebtorIds.length > 0 ? ` + ${selectedDebtorIds.length} người trong sổ` : ' · Chưa chọn bạn bè'}
+                    {extraPeopleCount > 0 ? ` + ${extraPeopleCount} ngoài sổ` : ''}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                  <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                    Thêm người ngoài sổ:
+                  </span>
+                  <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => setExtraPeopleCount((prev) => Math.max(0, prev - 1))}
+                      disabled={extraPeopleCount <= 0}
+                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 flex items-center justify-center shadow-2xs cursor-pointer"
+                      title="Giảm số người ngoài sổ"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="w-6 text-center font-mono font-bold text-slate-900 text-xs">
+                      {extraPeopleCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExtraPeopleCount((prev) => Math.min(99, prev + 1))}
+                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-2xs cursor-pointer"
+                      title="Thêm người không ghi nợ (ví dụ trả tiền mặt tại chỗ)"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -1041,22 +1115,88 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                   ) : (
                     debtors.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} - Pass: {d.pin}
+                        {d.name}
                       </option>
                     ))
                   )}
                 </select>
               </div>
 
-              {/* Tóm tắt nợ tự động khi chỉ nợ người đó 1 phần */}
+              {/* Số người chia bill chỉ hiển thị ở chế độ Tôi nợ họ 1 phần (DEBTOR) */}
               {payerType === 'DEBTOR' && (
-                <div className="p-3 bg-white rounded-xl border border-rose-200 text-xs text-rose-900 space-y-1">
-                  <div className="font-bold flex items-center gap-1">
-                    <span>💡 Ghi nhận nợ (chia {numberOfPeople}):</span>
+                <div className="p-3 bg-white rounded-xl border border-rose-200 text-xs text-rose-900 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label
+                      htmlFor="input-debtor-mode-people-count"
+                      className="font-bold text-xs uppercase tracking-wider text-rose-950 flex items-center gap-1.5"
+                    >
+                      <Users className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Tổng số người chia bill (*):</span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {[2, 3, 4, 5].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setDebtorModePeopleCount(String(cnt))}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            numberOfPeople === cnt
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                          }`}
+                        >
+                          {cnt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <p className="text-base font-bold font-mono text-rose-600">
-                    -{formatVND(splitAmountPerPerson)}
-                  </p>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="inline-flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-rose-200">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDebtorModePeopleCount(String(Math.max(1, numberOfPeople - 1)))
+                        }
+                        disabled={numberOfPeople <= 1}
+                        className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 text-rose-800 disabled:opacity-40 flex items-center justify-center border border-rose-100 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        id="input-debtor-mode-people-count"
+                        type="number"
+                        min="1"
+                        max="999"
+                        value={debtorModePeopleCount}
+                        onChange={(e) => setDebtorModePeopleCount(e.target.value)}
+                        onBlur={() => {
+                          const parsed = parseInt(debtorModePeopleCount.replace(/\D/g, ''), 10);
+                          const clamped = Number.isFinite(parsed) && parsed >= 1 ? Math.min(999, parsed) : 2;
+                          setDebtorModePeopleCount(String(clamped));
+                        }}
+                        className="w-14 py-1 bg-white border border-rose-200 rounded-lg text-center text-base font-bold font-mono text-rose-950 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDebtorModePeopleCount(String(Math.min(999, numberOfPeople + 1)))
+                        }
+                        className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 text-rose-800 flex items-center justify-center border border-rose-100 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-[11px] text-rose-700 font-medium block">
+                        Phần Tôi nợ (chia {numberOfPeople}):
+                      </span>
+                      <p className="text-base font-bold font-mono text-rose-600">
+                        -{formatVND(splitAmountPerPerson)}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1069,6 +1209,9 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                     onChange={(e) => {
                       if (e.target.checked) {
                         setPayerType('DEBTOR_ASSIGNED');
+                        if (payerDebtorId) {
+                          setSelectedDebtorIds((prev) => prev.filter((id) => id !== payerDebtorId));
+                        }
                       } else {
                         setPayerType('DEBTOR');
                       }
@@ -1166,12 +1309,46 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                       </div>
                     </div>
 
+                    {/* Auto breakdown + optional extra non-ledger people */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-white rounded-xl border border-purple-200 text-xs">
+                      <div className="text-[11px] text-slate-600">
+                        Chia đều <strong className="text-purple-900 font-mono">{numberOfPeople} người</strong>{' '}
+                        (Tôi{payerIncluded ? ` + ${payerDebtor?.name || 'Người trả'}` : ''} + {otherSelectedIdsForAssigned.length} bạn
+                        {extraPeopleCount > 0 ? ` + ${extraPeopleCount} ngoài sổ` : ''})
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <span className="text-[11px] text-slate-500">Ngoài sổ:</span>
+                        <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => setExtraPeopleCount((prev) => Math.max(0, prev - 1))}
+                            disabled={extraPeopleCount <= 0}
+                            className="w-6 h-6 rounded bg-white text-slate-700 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-5 text-center font-mono font-bold text-slate-900 text-xs">
+                            {extraPeopleCount}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setExtraPeopleCount((prev) => Math.min(99, prev + 1))}
+                            className="w-6 h-6 rounded bg-white text-slate-700 flex items-center justify-center cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Tóm tắt dòng tiền gán nợ */}
                     {(() => {
                       const payerUpfront = payerIncluded
                         ? Math.max(0, totalAmount - splitAmountPerPerson)
                         : totalAmount;
-                      const totalCollectFromFriends = selectedDebtorIds.filter((id) => id !== payerDebtorId).length * splitAmountPerPerson;
+                      const assignedCount = selectedDebtorIds.filter((id) => id !== payerDebtorId).length;
+                      const totalCollectFromFriends = assignedCount * splitAmountPerPerson;
+                      const ownerNetBurden = payerUpfront - totalCollectFromFriends;
                       return (
                         <div className="p-3 bg-white rounded-xl border border-purple-200 text-xs space-y-1.5">
                           <div className="font-bold text-purple-950 flex items-center gap-1.5">
@@ -1186,10 +1363,18 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                             <p>
                               • Các bạn nợ <strong>Tôi</strong>:{' '}
                               <strong className="text-emerald-700 font-mono">+{formatVND(totalCollectFromFriends)}</strong>{' '}
-                              ({selectedDebtorIds.filter((id) => id !== payerDebtorId).length} người x {formatVND(splitAmountPerPerson)})
+                              ({assignedCount} người x {formatVND(splitAmountPerPerson)})
                             </p>
                             <p>
-                              • Bản thân Tôi chịu: <strong className="text-slate-900 font-mono">{formatVND(splitAmountPerPerson)}</strong>
+                              • Bản thân Tôi tự chịu ròng:{' '}
+                              <strong className="text-slate-900 font-mono">{formatVND(ownerNetBurden)}</strong>
+                              {ownerNetBurden !== splitAmountPerPerson && (
+                                <span className="text-slate-500 ml-1">
+                                  (phần chia {formatVND(splitAmountPerPerson)}
+                                  {extraPeopleCount > 0 ? ` + ${extraPeopleCount} ngoài sổ` : ''}
+                                  {roundingDiff !== 0 ? ', đã gồm bù làm tròn' : ''})
+                                </span>
+                              )}
                             </p>
                           </div>
                         </div>
@@ -1219,6 +1404,13 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                 </strong>
               </div>
             </div>
+            {roundingDiff !== 0 && (
+              <div className="text-[11px] text-amber-800 bg-white/75 px-2.5 py-1.5 rounded-lg border border-amber-200/70">
+                Làm tròn theo 1.000đ: Tổng chia ={' '}
+                <strong className="font-mono">{formatVND(totalAfterSplit)}</strong> ({roundingDiff > 0 ? '+' : ''}
+                {formatVND(roundingDiff)} so với bill gốc {formatVND(totalAmount)}).
+              </div>
+            )}
 
             <div className="pt-2 border-t border-amber-200/60 text-slate-700 text-[11px] leading-relaxed space-y-1">
               {payerType === 'ME' ? (

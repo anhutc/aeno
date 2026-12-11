@@ -24,6 +24,7 @@ import QRCode from 'qrcode';
 import { Debtor, Transaction, AppSettings } from '../types';
 import { formatVND, generateVietQrUrl } from '../utils/vietqr';
 import { getDebtorStatement, recordAuditLog } from '../utils/storage';
+import { resolveSplitBillDetails } from '../utils/splitBillHelper';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ShareDebtorImageModalProps {
@@ -75,14 +76,20 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
     if (!debtor) return 0;
     return transactions
       .filter((t) => t.debtorId === debtor.id && t.type === 'ADD')
-      .reduce((sum, t) => sum + t.amount, 0);
+      .reduce((sum, t) => {
+        const amt = Number(t.amount);
+        return sum + (Number.isFinite(amt) ? amt : 0);
+      }, 0);
   }, [debtor, transactions]);
 
   const totalPaid = useMemo(() => {
     if (!debtor) return 0;
     return transactions
       .filter((t) => t.debtorId === debtor.id && t.type === 'SUB')
-      .reduce((sum, t) => sum + t.amount, 0);
+      .reduce((sum, t) => {
+        const amt = Number(t.amount);
+        return sum + (Number.isFinite(amt) ? amt : 0);
+      }, 0);
   }, [debtor, transactions]);
 
   const currentBalance = totalDebt - totalPaid;
@@ -625,6 +632,10 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
                 displayItems.map((item, index) => {
                   const tx = item.transaction;
                   const isAdd = tx.type === 'ADD';
+                  const splitDetails = resolveSplitBillDetails(tx, debtor, undefined, undefined);
+                  const displayTitle = splitDetails.isSplit
+                    ? splitDetails.partyName
+                    : tx.note || (isAdd ? 'Khoản nợ phát sinh' : 'Thanh toán nợ');
                   return (
                     <tr
                       key={tx.id}
@@ -638,7 +649,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
                       </td>
                       <td className="py-2 px-2.5">
                         <div className="font-semibold text-slate-800 break-words leading-tight">
-                          {tx.partyName || (tx.category === 'PARTY_SPLIT' && tx.note ? tx.note.replace(/^(?:Ăn\s*Chia|Cuộc\s*vui)\s*:\s*/i, '').replace(/\s*\(\s*Tổng\s*bill[\s\S]*?\)\s*$/i, '').replace(/\s*\(\s*\d+\s*(?:người|bạn)\s*chia\s*\)\s*$/i, '') : tx.note) || (isAdd ? 'Khoản nợ phát sinh' : 'Thanh toán nợ')}
+                          {displayTitle}
                         </div>
                         {tx.category === 'PARTY_SPLIT' && (
                           <div className="mt-0.5 space-y-0.5">

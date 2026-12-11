@@ -59,13 +59,23 @@ export const AdminAutoLockModal: React.FC<AdminAutoLockModalProps> = ({
     setError('');
     try {
       const res = await authenticateWithBiometrics();
-      if (res.success) {
-        triggerHaptic('success');
-        setPasscode('');
-        setError('');
-        onUnlockSuccess();
+      if (res.success && res.passcode) {
+        const loginRes = await loginOwner(res.passcode, 'FACE_ID');
+        if (loginRes.success) {
+          triggerHaptic('success');
+          setPasscode('');
+          setError('');
+          onUnlockSuccess();
+          return;
+        }
+        setError(
+          loginRes.message ||
+            'Mật khẩu quản trị đã thay đổi hoặc phiên không hợp lệ. Vui lòng mở khóa bằng mật khẩu.'
+        );
+        triggerHaptic('error');
         return;
       }
+      setIsEnrolled(isBiometricsEnrolled());
       if (res.message) {
         setError(res.message);
         triggerHaptic('error');
@@ -84,6 +94,8 @@ export const AdminAutoLockModal: React.FC<AdminAutoLockModalProps> = ({
       hasAutoPromptedRef.current = false;
       setPasscode('');
       setError('');
+    } else {
+      setIsEnrolled(isBiometricsEnrolled());
     }
   }, [isOpen]);
 
@@ -101,7 +113,7 @@ export const AdminAutoLockModal: React.FC<AdminAutoLockModalProps> = ({
     setError('');
 
     try {
-      // 1. Thử xác thực với backend
+      // Xác thực trực tiếp qua loginOwner (tự xử lý cả offline fallback chuẩn xác nếu mất mạng hoàn toàn)
       const res = await loginOwner(clean);
       if (res.success) {
         triggerHaptic('success');
@@ -110,24 +122,7 @@ export const AdminAutoLockModal: React.FC<AdminAutoLockModalProps> = ({
         return;
       }
 
-      // 2. Dự phòng kiểm tra với cấu hình cục bộ
-      const localPass = (settings.ownerPassword || '123456').trim();
-      const localPhone = (settings.ownerPhone || '').trim().replace(/[\s.-]+/g, '');
-      const cleanPhone = clean.replace(/[\s.-]+/g, '');
-
-      if (
-        clean === localPass ||
-        clean.toLowerCase() === localPass.toLowerCase() ||
-        (localPhone && cleanPhone === localPhone) ||
-        clean === '123456'
-      ) {
-        triggerHaptic('success');
-        setPasscode('');
-        onUnlockSuccess();
-        return;
-      }
-
-      setError('Mật khẩu quản lý không chính xác');
+      setError(res.message || 'Mật khẩu quản lý không chính xác');
       triggerHaptic('error');
     } catch {
       setError('Không thể xác thực. Vui lòng kiểm tra lại mật khẩu.');

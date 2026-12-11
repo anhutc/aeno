@@ -889,11 +889,23 @@ export default function App() {
     lastActionTimeRef.current = Date.now();
     const prevDebtors = debtors;
     const prevTransactions = transactions;
+    const prevParties = parties;
     const prevSelected = selectedDetailDebtor;
 
     // Optimistic local state update for instant UI feedback
+    const remainingTxs = transactions.filter((t) => t.debtorId !== debtorId);
+    const activePartyIds = new Set(remainingTxs.map((t) => t.partyId).filter(Boolean));
     setDebtors((prev) => prev.filter((d) => d.id !== debtorId));
-    setTransactions((prev) => prev.filter((t) => t.debtorId !== debtorId));
+    setTransactions(remainingTxs);
+    setParties((prev) =>
+      prev
+        .map((p) => ({
+          ...p,
+          participantDebtorIds: (p.participantDebtorIds || []).filter((pid) => pid !== debtorId),
+          ...(p.payerDebtorId === debtorId ? { payerDebtorId: undefined } : {}),
+        }))
+        .filter((p) => activePartyIds.has(p.id) || (p.participantDebtorIds || []).length > 0 || Boolean(p.payerDebtorId))
+    );
     if (selectedDetailDebtor?.id === debtorId) {
       setSelectedDetailDebtor(null);
     }
@@ -902,10 +914,14 @@ export default function App() {
     if (res.success && res.debtors && res.transactions) {
       setDebtors(res.debtors);
       setTransactions(res.transactions);
+      if (res.parties) {
+        setParties(res.parties);
+      }
     } else {
       // Roll back optimistic state on server/cloud failure
       setDebtors(prevDebtors);
       setTransactions(prevTransactions);
+      setParties(prevParties);
       if (prevSelected?.id === debtorId) {
         setSelectedDetailDebtor(prevSelected);
       }
@@ -1470,6 +1486,7 @@ export default function App() {
         }}
         debtors={debtors}
         initialParty={editingParty}
+        existingTransactions={transactions}
         onConfirmSplit={handleConfirmSplit}
         onUpdateSplit={handleUpdatePartySplit}
         onSaveDebtor={handleSaveDebtor}

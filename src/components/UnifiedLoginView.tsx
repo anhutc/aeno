@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { AppSettings, Debtor, Transaction } from '../types';
 import { loginOwner, apiGuestLookup, OwnerPrefetchedData } from '../utils/api';
-import { loadDebtors, loadTransactions, loadParties, loadSettings, recordAuditLog, getAuditEnvironmentContext } from '../utils/storage';
+import { recordAuditLog, getAuditEnvironmentContext } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LedgerWaveBars } from './DataPulseLoader';
 import {
@@ -91,46 +91,30 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
     setError('');
     try {
       const res = await authenticateWithBiometrics();
-      if (res.success) {
-        if (res.passcode) {
-          await executeAuthentication(res.passcode, 'FACE_ID');
-        } else {
-          const env = getAuditEnvironmentContext();
-          recordAuditLog({
-            action: 'BIOMETRIC_AUTH',
-            actor: `Chủ Sổ (${settings.ownerName || 'Admin'})`,
-            title: 'Đăng nhập bằng FaceID / Vân tay',
-            description: `Chủ sổ "${settings.ownerName || 'Admin'}" mở khóa nhanh thành công bằng sinh trắc học (FaceID / Touch ID) trên ${env.device || 'thiết bị hiện tại'}.`,
-            beforeState: 'Màn hình khóa đăng nhập',
-            afterState: 'Đã xác thực phiên quản trị qua Sinh trắc học',
-            changes: [
-              { fieldLabel: 'Phương thức xác thực', before: 'Khóa', after: 'FaceID / Touch ID (WebAuthn)' },
-              { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${env.device || 'Web'} (${env.appMode || 'Web'})` },
-              ...(env.networkInfo ? [{ fieldLabel: 'Kết nối mạng', before: '-', after: env.networkInfo }] : []),
-            ],
-            metadata: {
-              loginMethod: 'FaceID / Touch ID (WebAuthn)',
-              authChannel: 'Thiết bị cục bộ (Sinh trắc học)',
-            },
-          });
-          onLoginOwnerSuccess();
-        }
-      } else if (res.message) {
+      if (res.success && res.passcode) {
+        await executeAuthentication(res.passcode, 'FACE_ID');
+      } else {
+        const failMsg =
+          res.message ||
+          'Thông tin sinh trắc học đã hết hạn hoặc mật khẩu đã thay đổi. Vui lòng đăng nhập bằng mật khẩu và bật lại FaceID.';
         const env = getAuditEnvironmentContext();
         recordAuditLog({
           action: 'LOGIN_FAILED',
           actor: 'Chủ Sổ (Admin)',
           title: 'Sinh trắc học thất bại',
-          description: `Xác thực FaceID / Vân tay thất bại trên ${env.device || 'thiết bị'}: ${res.message}`,
+          description: `Xác thực FaceID / Vân tay thất bại trên ${env.device || 'thiết bị'}: ${failMsg}`,
           beforeState: 'Yêu cầu quét FaceID / Vân tay',
-          afterState: `Thất bại (${res.message})`,
+          afterState: `Thất bại (${failMsg})`,
           changes: [
-            { fieldLabel: 'Sinh trắc học', before: 'Đang quét', after: `Thất bại (${res.message})` },
+            { fieldLabel: 'Sinh trắc học', before: 'Đang quét', after: `Thất bại (${failMsg})` },
             { fieldLabel: 'Thiết bị & Trình duyệt', before: '-', after: `${env.device || 'Web'} (${env.appMode || 'Web'})` },
           ],
-          metadata: { method: 'FACE_ID', loginMethod: 'FaceID / Touch ID', reason: res.message },
+          metadata: { method: 'FACE_ID', loginMethod: 'FaceID / Touch ID', reason: failMsg },
         });
-        setError(res.message);
+        setError(failMsg);
+        if (!res.passcode) {
+          setIsBiometricEnrolled(isBiometricsEnrolled());
+        }
       }
     } catch (err: any) {
       const env = getAuditEnvironmentContext();
@@ -166,14 +150,20 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
       setIsShaking(false);
 
       try {
-        // 1. Kiểm tra xem có phải mật khẩu hoặc SĐT Quản lý hay không
+        // 1. Kiểm tra xem có phải mật khẩu Quản lý hay không
         const ownerRes = await loginOwner(clean, methodHint);
         if (ownerRes.success) {
           handleOwnerSuccess(ownerRes.ownerData);
           return;
         }
+        if (ownerRes.errorCode === 'RATE_LIMITED') {
+          setError(ownerRes.message || 'Bạn đã thử sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.');
+          setIsShaking(true);
+          setTimeout(() => setIsShaking(false), 500);
+          return;
+        }
 
-        // 2. Nếu không phải quản lý, kiểm tra xem có phải mật khẩu của Người xem hay không
+        // 2. Nếu không phải quản lý, kiểm tra xem có phải mã tra cứu của Người xem hay không
         const guestRes = await apiGuestLookup(clean);
         if (guestRes.success && guestRes.debtor) {
           setPasscode('');
@@ -182,6 +172,12 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
             guestRes.transactions || [],
             guestRes.settings || settings
           );
+          return;
+        }
+        if (guestRes.errorCode === 'RATE_LIMITED') {
+          setError(guestRes.message || 'Bạn đã tra cứu sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.');
+          setIsShaking(true);
+          setTimeout(() => setIsShaking(false), 500);
           return;
         }
 
@@ -197,88 +193,7 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
             ? 'SHEETS_UNAVAILABLE'
             : undefined;
 
-        // 3. Dự phòng tra cứu bộ nhớ cục bộ CHỈ KHI không bị lỗi cấu hình/kết nối Google Sheets từ máy chủ
-        const localSettings = loadSettings();
-        const localDebtors = loadDebtors();
-        const hasLocalCache = Boolean(localSettings?.isInitialized || localDebtors.length > 0);
-        const cleanLower = clean.toLowerCase();
-
-        if (!rawErrCode && hasLocalCache) {
-          const localOwnerPass = (localSettings?.ownerPassword || '').trim();
-          const localOwnerPhone = (localSettings?.ownerPhone || '').trim();
-          const cleanPhone = clean.replace(/[\s.-]+/g, '');
-          const localPhone = localOwnerPhone.replace(/[\s.-]+/g, '');
-
-          const isPhoneMatch = Boolean(localPhone && cleanPhone === localPhone);
-          if (
-            (localOwnerPass && (clean === localOwnerPass || cleanLower === localOwnerPass.toLowerCase())) ||
-            isPhoneMatch
-          ) {
-            const authMethod =
-              methodHint === 'FACE_ID'
-                ? 'FaceID / Sinh trắc học'
-                : isPhoneMatch
-                ? 'Số điện thoại chủ sổ'
-                : 'Mật khẩu quản trị';
-            recordAuditLog({
-              action: methodHint === 'FACE_ID' ? 'BIOMETRIC_AUTH' : 'LOGIN_SUCCESS',
-              actor: `Chủ Sổ (${localSettings?.ownerName || 'Admin'})`,
-              title: methodHint === 'FACE_ID' ? 'Đăng nhập FaceID (Offline Cache)' : 'Đăng nhập quản trị (Offline Cache)',
-              description: `Chủ sổ đã đăng nhập thành công qua ${authMethod} từ bộ nhớ cục bộ.`,
-              beforeState: 'Chưa đăng nhập',
-              afterState: `Đã mở khóa phiên quản trị (${authMethod})`,
-              changes: [{ fieldLabel: 'Phương thức', before: 'Khóa', after: authMethod }],
-              metadata: { authChannel: 'Local Cache', loginMethod: authMethod },
-            });
-            handleOwnerSuccess({
-              debtors: localDebtors,
-              transactions: loadTransactions(),
-              parties: loadParties(),
-              settings: localSettings,
-            });
-            return;
-          }
-
-          const localFound = localDebtors.find(
-            (d) => d.pin.trim().toLowerCase() === cleanLower
-          );
-          if (localFound) {
-            const localTxs = loadTransactions().filter((t) => t.debtorId === localFound.id);
-            const addTotal = localTxs.filter((t) => t.type === 'ADD').reduce((a, t) => a + t.amount, 0);
-            const subTotal = localTxs.filter((t) => t.type === 'SUB').reduce((a, t) => a + t.amount, 0);
-            const balance = addTotal - subTotal;
-            const balanceStr = new Intl.NumberFormat('vi-VN').format(balance);
-            recordAuditLog({
-              action: 'GUEST_LOOKUP',
-              actor: `Khách: ${localFound.name}`,
-              title: `Khách tra cứu sổ nợ: ${localFound.name}`,
-              description: `Khách "${localFound.name}" đã nhập mã tra cứu (PIN: ${localFound.pin}) để xem bảng đối soát công nợ (Offline Cache). Dư nợ hiện thời: ${balanceStr} VNĐ (${localTxs.length} giao dịch).`,
-              debtorId: localFound.id,
-              debtorName: localFound.name,
-              amount: balance,
-              beforeState: 'Trạng thái khách: Chưa đăng nhập tra cứu',
-              afterState: `Đã nhập đúng mã PIN: ${localFound.pin}, đối soát số dư ${balanceStr} VNĐ (${localTxs.length} giao dịch)`,
-              changes: [
-                { fieldLabel: 'Mã PIN tra cứu', before: 'Chưa nhập', after: `Khớp PIN (${localFound.pin})` },
-                { fieldLabel: 'Nguồn dữ liệu', before: '-', after: 'Bộ nhớ cục bộ (Offline)' },
-                { fieldLabel: 'Dư nợ đối soát', before: 'Ẩn', after: `${balanceStr} VNĐ (${localTxs.length} giao dịch)` },
-              ],
-              metadata: {
-                pin: localFound.pin,
-                source: 'Offline Cache',
-                balance,
-                totalAdd: addTotal,
-                totalSub: subTotal,
-                txCount: localTxs.length,
-              },
-            });
-            setPasscode('');
-            onLoginGuestSuccess(localFound, localTxs, localSettings || settings);
-            return;
-          }
-        }
-
-        // 4. Nếu hệ thống mất kết nối hoặc chưa sẵn sàng, hiển thị thông báo an toàn (không lộ thông tin máy chủ)
+        // 3. Nếu hệ thống mất kết nối hoặc chưa sẵn sàng, hiển thị thông báo an toàn (không lộ thông tin máy chủ)
         if (rawErrCode) {
           const safeUnavailableMsg =
             'Hệ thống đang tạm gián đoạn kết nối. Vui lòng thử lại sau hoặc liên hệ quản lý.';

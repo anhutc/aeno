@@ -133,9 +133,54 @@ export const GroupedPartyRow: React.FC<GroupedPartyRowProps> = ({
 
         {/* Right: Amount */}
         <div className="text-right shrink-0">
-          <div className="font-black font-mono text-base sm:text-lg tabular-nums tracking-tight text-rose-600">
-            +{formatVND(party.splitAmountPerPerson)}
-          </div>
+          {party.payerType === 'DEBTOR' ? (
+            <>
+              <div className="font-black font-mono text-base sm:text-lg tabular-nums tracking-tight text-emerald-600">
+                -{formatVND(party.splitAmountPerPerson)}
+              </div>
+              <div className="text-[10px] font-bold text-emerald-700/90 mt-0.5">
+                Phần Tôi nợ
+              </div>
+            </>
+          ) : party.payerType === 'DEBTOR_ASSIGNED' ? (
+            <>
+              <div className="font-black font-mono text-base sm:text-lg tabular-nums tracking-tight text-amber-700">
+                {formatVND(party.splitAmountPerPerson)}
+                <span className="text-[11px] font-bold text-amber-600">/người</span>
+              </div>
+              <div className="text-[10px] font-bold text-slate-600 mt-0.5 font-mono">
+                {(() => {
+                  const payerTx = transactions.find((t) => t.type === 'SUB');
+                  const collectTotal = transactions
+                    .filter((t) => t.type === 'ADD')
+                    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+                  const payerAmt = payerTx
+                    ? Number(payerTx.amount) || 0
+                    : party.payerIncluded !== false
+                    ? Math.max(0, (Number(party.totalAmount) || 0) - (Number(party.splitAmountPerPerson) || 0))
+                    : Number(party.totalAmount) || 0;
+                  return `Nợ -${formatVND(payerAmt)} · Thu +${formatVND(collectTotal)}`;
+                })()}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-black font-mono text-base sm:text-lg tabular-nums tracking-tight text-rose-600">
+                +{formatVND(party.splitAmountPerPerson)}
+              </div>
+              {transactions.length > 0 && (
+                <div className="text-[10px] font-bold text-rose-700/80 mt-0.5 font-mono">
+                  Tổng thu: +
+                  {formatVND(
+                    transactions.reduce(
+                      (sum, t) => sum + (t.type === 'ADD' ? Number(t.amount) || 0 : 0),
+                      0
+                    )
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 
