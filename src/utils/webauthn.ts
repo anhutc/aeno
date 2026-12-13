@@ -209,7 +209,7 @@ export async function registerBiometrics(
 
     const rpId = window.location.hostname === 'localhost' ? 'localhost' : window.location.hostname;
 
-    const publicKeyCredentialCreationOptions: PublicKeyCredentialCreationOptions = {
+    const publicKeyCredentialCreationOptions = {
       challenge,
       rp: {
         name: 'Sổ Ghi Nợ',
@@ -221,17 +221,18 @@ export async function registerBiometrics(
         displayName: 'Chủ Sổ Ghi Nợ',
       },
       pubKeyCredParams: [
-        { alg: -7, type: 'public-key' }, // ES256
-        { alg: -257, type: 'public-key' }, // RS256
+        { alg: -7, type: 'public-key' as const }, // ES256
+        { alg: -257, type: 'public-key' as const }, // RS256
       ],
       authenticatorSelection: {
-        authenticatorAttachment: 'platform', // Bắt buộc dùng FaceID / Touch ID / Vân tay của chính thiết bị
-        userVerification: 'required',
-        residentKey: 'preferred',
+        authenticatorAttachment: 'platform' as const, // Bắt buộc dùng FaceID / Touch ID / Vân tay của chính thiết bị
+        userVerification: 'required' as const,
+        residentKey: 'preferred' as const,
       },
+      hints: ['client-device'],
       timeout: 60000,
-      attestation: 'none',
-    };
+      attestation: 'none' as const,
+    } as PublicKeyCredentialCreationOptions;
 
     const credential = (await navigator.credentials.create({
       publicKey: publicKeyCredentialCreationOptions,
@@ -292,19 +293,20 @@ export async function authenticateWithBiometrics(): Promise<{
 
     const rpId = window.location.hostname === 'localhost' ? 'localhost' : window.location.hostname;
 
-    const publicKeyCredentialRequestOptions: PublicKeyCredentialRequestOptions = {
+    const publicKeyCredentialRequestOptions = {
       challenge,
       rpId,
       allowCredentials: [
         {
           id: base64UrlToBuffer(credIdBase64),
-          type: 'public-key',
-          transports: ['internal'],
+          type: 'public-key' as const,
+          transports: ['internal' as const],
         },
       ],
-      userVerification: 'required', // Bắt buộc FaceID/TouchID thật
+      userVerification: 'required' as const, // Bắt buộc FaceID/TouchID thật
+      hints: ['client-device'],
       timeout: 60000,
-    };
+    } as PublicKeyCredentialRequestOptions;
 
     const assertion = (await navigator.credentials.get({
       publicKey: publicKeyCredentialRequestOptions,

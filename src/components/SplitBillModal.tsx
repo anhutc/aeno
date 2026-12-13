@@ -14,7 +14,6 @@ import {
   X,
   Users,
   Sparkles,
-  Calendar,
   Rocket,
   UserPlus,
   Dices,
@@ -37,6 +36,7 @@ import { ThousandAmountInput } from './ThousandAmountInput';
 import { uploadBillImage, resolveBillImageFallback } from '../utils/imageUploader';
 import { cleanStorageIfQuotaBloated } from '../utils/storage';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
+import { DateInputField, getLocalIsoDate } from './DateInputField';
 
 interface SplitBillModalProps {
   isOpen: boolean;
@@ -111,7 +111,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
     if (isOpening) {
       if (initialParty) {
         setName(initialParty.name || '');
-        setDate(initialParty.date || new Date().toISOString().split('T')[0]);
+        setDate(initialParty.date || getLocalIsoDate(0));
         setTotalAmount(initialParty.totalAmount || 0);
         // Correctly restore participant count and split breakdown
         let participantCount = initialParty.totalPeopleCount;
@@ -151,7 +151,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
         setNoteInput(initialParty.note || '');
       } else {
         setName('');
-        setDate(new Date().toISOString().split('T')[0]);
+        setDate(getLocalIsoDate(0));
         setTotalAmount(0);
         setDebtorModePeopleCount('2');
         setExtraPeopleCount(0);
@@ -338,6 +338,10 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
     if (!name.trim()) {
       setError('Vui lòng nhập tên cuộc vui (ví dụ: Đi ăn Lẩu Bò)');
+      return;
+    }
+    if (!date) {
+      setError('Vui lòng nhập hoặc chọn ngày thực hiện hợp lệ');
       return;
     }
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
@@ -811,21 +815,16 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
           </div>
 
           <div className="space-y-3">
-            <div>
-              <label className="block font-semibold mb-1 text-slate-700 text-xs uppercase tracking-wider">
-                Ngày thực hiện:
-              </label>
-              <div className="relative">
-                <input
-                  id="input-party-date"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium text-slate-900 transition-all text-sm"
-                />
-                <Calendar className="w-4 h-4 text-slate-400 absolute right-3.5 top-3 pointer-events-none" />
-              </div>
-            </div>
+            <DateInputField
+              id="input-party-date"
+              label="Ngày thực hiện"
+              value={date}
+              onChange={(iso) => {
+                setDate(iso);
+                if (error) setError('');
+              }}
+              accentColor="amber"
+            />
 
             {/* Tổng tiền hóa đơn tối ưu theo đơn vị nghìn */}
             <ThousandAmountInput

@@ -86,6 +86,9 @@ export const UnifiedLoginView: React.FC<UnifiedLoginViewProps> = ({
   };
 
   const handleBiometricLogin = async () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setIsBiometricLoading(true);
     setError('');
     try {
