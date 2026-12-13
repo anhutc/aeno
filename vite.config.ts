@@ -11,6 +11,8 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: null,
+        manifestFilename: 'site.webmanifest',
         includeAssets: [
           'favicon.svg',
           'apple-touch-icon.png',
@@ -53,8 +55,18 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/sw\.js$/,
+            /^\/dev-sw\.js/,
+            /^\/workbox-.*\.js$/,
+            /^\/site\.webmanifest$/,
+            /^\/manifest\.webmanifest$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

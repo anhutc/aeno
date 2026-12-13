@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw, X } from 'lucide-react';
 import { Debtor, Transaction, PartySplit, AppSettings, AuditLog } from './types';
 import {
   fetchOwnerData,
@@ -58,6 +58,12 @@ import { BottomNavBar } from './components/BottomNavBar';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StartupConnectionGate } from './components/StartupConnectionGate';
 import { WorkspaceDataLoader, WorkspaceConnectionError } from './components/WorkspaceDataLoader';
+import {
+  PWA_UPDATE_READY_EVENT,
+  applyPwaUpdate,
+  hasPendingPwaUpdate,
+  setPwaSessionActive,
+} from './utils/pwaUpdater';
 
 export default function App() {
   const [debtors, setDebtors] = useState<Debtor[]>([]);
@@ -204,6 +210,7 @@ export default function App() {
   // Non-blocking toast notification
   const [appToast, setAppToast] = useState<{ text: string; type: 'error' | 'success' | 'info' } | null>(null);
   const appToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState<boolean>(() => hasPendingPwaUpdate());
 
   const showAppToast = useCallback((text: string, type: 'error' | 'success' | 'info' = 'error') => {
     setAppToast({ text, type });
@@ -213,6 +220,27 @@ export default function App() {
     appToastTimerRef.current = setTimeout(() => {
       setAppToast(null);
     }, type === 'error' ? 6000 : 3500);
+  }, []);
+
+  useEffect(() => {
+    const active = isOwnerAuthenticated || Boolean(guestInitialDebtor);
+    setPwaSessionActive(active);
+    if (!active) {
+      setPwaUpdateAvailable(false);
+    }
+  }, [isOwnerAuthenticated, guestInitialDebtor]);
+
+  useEffect(() => {
+    const handlePwaUpdateReady = () => {
+      setPwaUpdateAvailable(true);
+    };
+    window.addEventListener(PWA_UPDATE_READY_EVENT, handlePwaUpdateReady);
+    if (hasPendingPwaUpdate()) {
+      setPwaUpdateAvailable(true);
+    }
+    return () => {
+      window.removeEventListener(PWA_UPDATE_READY_EVENT, handlePwaUpdateReady);
+    };
   }, []);
 
   useEffect(() => {
@@ -1520,6 +1548,50 @@ export default function App() {
         />
       )}
 
+
+      {/* PWA Update Available Banner (shown only during active session so login/data aren't lost) */}
+      <AnimatePresence>
+        {pwaUpdateAvailable && (
+          <motion.div
+            key="pwa-update-banner"
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            className="fixed top-3 left-1/2 -translate-x-1/2 z-[195] max-w-md w-[calc(100vw-1.5rem)] pointer-events-auto"
+          >
+            <div className="rounded-2xl px-3.5 py-2.5 shadow-xl border border-emerald-200 bg-white/95 backdrop-blur-md flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">Đã có giao diện mới</p>
+                  <p className="text-[11px] text-slate-500 truncate">Cập nhật để dùng bản mới nhất</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void applyPwaUpdate(true)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Cập nhật ngay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPwaUpdateAvailable(false)}
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                  aria-label="Để sau"
+                  title="Để sau"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Non-blocking App Toast */}
       <AnimatePresence>
