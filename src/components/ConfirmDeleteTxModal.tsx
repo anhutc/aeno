@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Trash2, AlertTriangle, X } from 'lucide-react';
 import { Transaction } from '../types';
 import { formatVND } from '../utils/vietqr';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ConfirmDeleteTxModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const ConfirmDeleteTxModal: React.FC<ConfirmDeleteTxModalProps> = ({
   debtorName,
   onConfirm,
 }) => {
+  useModalScrollLock(Boolean(isOpen && transaction));
   const isDeletingRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -42,7 +44,7 @@ export const ConfirmDeleteTxModal: React.FC<ConfirmDeleteTxModalProps> = ({
     ? createPortal(
         <div
           id="confirm-delete-tx-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
         >
           <div
             id="confirm-delete-tx-card"

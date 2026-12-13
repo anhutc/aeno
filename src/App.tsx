@@ -1209,7 +1209,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
     <div className="h-full h-dvh flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden">
       {showStartupGate ? (
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div id="startup-scroll-container" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
           <AnimatePresence mode="wait">
             <StartupConnectionGate
               key={isStartupGatePending ? 'startup-connecting' : 'startup-error'}

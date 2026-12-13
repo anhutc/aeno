@@ -194,7 +194,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                 </div>
 
                 {/* Viewport - Giao diện sáng thanh lịch (Light Theme Gallery Canvas) */}
-                <div className="flex-1 overflow-auto bg-slate-100/90 p-4 sm:p-6 flex items-center justify-center relative">
+                <div className="flex-1 overflow-auto overscroll-contain bg-slate-100/90 p-4 sm:p-6 flex items-center justify-center relative">
                   {isLoading && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 backdrop-blur-xs z-20 p-6">
                       <div className="w-full max-w-[280px] rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">

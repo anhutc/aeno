@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ClipboardList,
@@ -51,6 +52,7 @@ import {
 import { clearAuditLogs, getAuditEnvironmentContext, isAutoSyncAuditLog } from '../utils/storage';
 import { apiClearRemoteAuditLogs, apiSyncAllNow } from '../utils/api';
 import { LedgerWaveBars } from './DataPulseLoader';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface AdminAuditLogsTabProps {
   auditLogs: AuditLog[];
@@ -280,6 +282,7 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  useModalScrollLock(showClearConfirm);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [expandAllDetails, setExpandAllDetails] = useState(false);
   const [visibleCount, setVisibleCount] = useState<number>(50);
@@ -1700,53 +1703,63 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
       </div>
 
       {/* Modal xác nhận làm sạch nhật ký */}
-      <AnimatePresence>
-        {showClearConfirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 text-center space-y-4"
-            >
-              <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-extrabold text-slate-900">
-                Làm sạch nhật ký trên ứng dụng?
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Thao tác này chỉ làm sạch danh sách nhật ký hiển thị trên thiết bị hiện tại để giải phóng bộ nhớ.
-              </p>
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-left text-[11px] text-emerald-800 space-y-1">
-                <div className="font-bold flex items-center gap-1.5 text-emerald-900">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Google Sheets bảo toàn 100%</span>
-                </div>
-                <p className="text-emerald-700 leading-tight">
-                  Toàn bộ dữ liệu log trên Google Sheets hoạt động theo chế độ chỉ ghi thêm (append-only), không bao giờ bị xóa.
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowClearConfirm(false)}
-                  className="py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showClearConfirm && (
+              <div
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setShowClearConfirm(false);
+                }}
+                className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overflow-hidden overscroll-none"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.95, opacity: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 text-center space-y-4"
                 >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearLogs}
-                  className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-sm cursor-pointer"
-                >
-                  Xác nhận xóa
-                </button>
+                  <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                    <Trash2 className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Làm sạch nhật ký trên ứng dụng?
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Thao tác này chỉ làm sạch danh sách nhật ký hiển thị trên thiết bị hiện tại để giải phóng bộ nhớ.
+                  </p>
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-left text-[11px] text-emerald-800 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5 text-emerald-900">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Google Sheets bảo toàn 100%</span>
+                    </div>
+                    <p className="text-emerald-700 leading-tight">
+                      Toàn bộ dữ liệu log trên Google Sheets hoạt động theo chế độ chỉ ghi thêm (append-only), không bao giờ bị xóa.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowClearConfirm(false)}
+                      className="py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearLogs}
+                      className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-sm cursor-pointer"
+                    >
+                      Xác nhận xóa
+                    </button>
+                  </div>
+                </motion.div>
               </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
       {/* Internal Toast Banner */}
       <AnimatePresence>

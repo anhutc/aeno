@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Loader2,
 } from 'lucide-react';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export interface RestorePayloadPreview {
   fileName: string;
@@ -38,6 +39,7 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
   onConfirm,
   isRestoring,
 }) => {
+  useModalScrollLock(Boolean(isOpen && preview));
   const [mode, setMode] = useState<'replace' | 'merge'>('replace');
 
   if (!isOpen || !preview) return null;
@@ -50,11 +52,11 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
     ? createPortal(
         <div
           id="confirm-restore-modal-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
         >
           <div
             id="confirm-restore-modal-card"
-            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150 relative flex flex-col max-h-[90vh]"
+            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150 relative flex flex-col max-h-[90dvh] sm:max-h-[90vh]"
           >
         {/* Header */}
         <div className="bg-emerald-700 text-white px-6 py-4 flex items-center justify-between shrink-0">
@@ -78,7 +80,7 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-4 overflow-y-auto">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain [-webkit-overflow-scrolling:touch]">
           {/* File Info Card */}
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">

@@ -14,6 +14,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Trash2, AlertTriangle, X } from 'lucide-react';
 import { Debtor } from '../types';
 import { formatVND } from '../utils/vietqr';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ConfirmDeleteDebtorModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export const ConfirmDeleteDebtorModal: React.FC<ConfirmDeleteDebtorModalProps> =
   transactionCount = 0,
   onConfirm,
 }) => {
+  useModalScrollLock(Boolean(isOpen && debtor));
   const isDeletingRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -57,7 +59,7 @@ export const ConfirmDeleteDebtorModal: React.FC<ConfirmDeleteDebtorModalProps> =
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4"
+              className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
             >
           <motion.div
             id="confirm-delete-debtor-card"

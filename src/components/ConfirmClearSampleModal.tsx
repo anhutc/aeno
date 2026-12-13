@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, X, Eye, EyeOff, AlertTriangle, RefreshCw } from 'lucide-react';
 import { apiClearAllSampleData } from '../utils/api';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ConfirmClearSampleModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ export const ConfirmClearSampleModal: React.FC<ConfirmClearSampleModalProps> = (
   onClose,
   onSuccess,
 }) => {
+  useModalScrollLock(isOpen);
   const [adminPassword, setAdminPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +59,7 @@ export const ConfirmClearSampleModal: React.FC<ConfirmClearSampleModalProps> = (
     ? createPortal(
         <div
           id="confirm-clear-modal-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
         >
           <div
             id="confirm-clear-modal-card"

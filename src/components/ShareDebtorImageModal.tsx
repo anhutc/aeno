@@ -1087,7 +1087,7 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
         {/* VÙNG XEM TRƯỚC (PREVIEW CONTAINER) - Tối ưu hiển thị trọn vẹn */}
         <div
           ref={previewContainerRef}
-          className="flex-1 overflow-y-auto overflow-x-auto p-3 bg-slate-200/60 flex flex-col items-center justify-start"
+          className="flex-1 overflow-y-auto overflow-x-auto overscroll-contain p-3 bg-slate-200/60 flex flex-col items-center justify-start"
         >
           {viewMode === 'fit' && scaleFactor < 0.99 ? (
             // Chế độ Fit: Scale theo tỷ lệ để nhìn thấy trọn vẹn bề ngang không bị cắt, tự đo chiều cao chuẩn

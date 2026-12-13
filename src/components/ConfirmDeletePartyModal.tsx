@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Trash2, AlertTriangle, X, Users } from 'lucide-react';
 import { PartySplit } from '../types';
 import { formatVND } from '../utils/vietqr';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ConfirmDeletePartyModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const ConfirmDeletePartyModal: React.FC<ConfirmDeletePartyModalProps> = (
   transactionCount = 0,
   onConfirm,
 }) => {
+  useModalScrollLock(Boolean(isOpen && party));
   const isDeletingRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -40,7 +42,7 @@ export const ConfirmDeletePartyModal: React.FC<ConfirmDeletePartyModalProps> = (
     ? createPortal(
         <div
           id="confirm-delete-party-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
         >
           <div
             id="confirm-delete-party-card"
