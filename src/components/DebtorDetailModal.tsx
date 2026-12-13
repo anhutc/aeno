@@ -19,25 +19,15 @@ import {
   Calendar,
   Trash2,
   Edit3,
-  Pencil,
-  Receipt,
   ArrowUpRight,
   ArrowDownLeft,
   BookOpen,
   AlertTriangle,
-  Lock,
-  ArrowDownWideNarrow,
-  ArrowUpNarrowWide,
   Copy,
   Check,
   Image as ImageIcon,
   Users,
   Search,
-  Filter,
-  SlidersHorizontal,
-  RefreshCw,
-  TrendingUp,
-  TrendingDown,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -47,7 +37,6 @@ import { getDebtorBalance, getDebtorStatement, recordAuditLog } from '../utils/s
 import { triggerHaptic } from '../utils/haptic';
 import { AnimatedCounter } from './AnimatedCounter';
 import { LookupGuideModal } from './LookupGuideModal';
-import { resolveSplitBillDetails, getCustomSplitNote } from '../utils/splitBillHelper';
 import { ConfirmDeleteDebtorModal } from './ConfirmDeleteDebtorModal';
 import { EditTransactionModal } from './EditTransactionModal';
 import { ShareDebtorImageModal } from './ShareDebtorImageModal';

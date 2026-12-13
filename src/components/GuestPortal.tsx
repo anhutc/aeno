@@ -23,17 +23,11 @@ import {
   Phone,
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
-  ArrowUpRight,
-  ArrowDownLeft,
   User,
   Users,
-  PlusCircle,
-  MinusCircle,
   TrendingUp,
   TrendingDown,
-  CheckCircle2,
   X,
-  Search,
   Sparkles,
   ExternalLink,
   Download,
@@ -48,7 +42,6 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { triggerSettledCelebration } from '../utils/confetti';
 import { PWAInstallButton } from './PWAInstallButton';
 import { triggerHaptic } from '../utils/haptic';
-import { resolveSplitBillDetails, getCustomSplitNote } from '../utils/splitBillHelper';
 import { TransactionRow } from './TransactionRow';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
@@ -85,7 +78,6 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
   const [showPin, setShowPin] = useState(false);
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'ADD' | 'SUB' | 'SPLIT'>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
 
   // Quick Payment Modal state
   const [showQrModal, setShowQrModal] = useState(false);

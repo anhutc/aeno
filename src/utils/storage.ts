@@ -204,7 +204,7 @@ export function markSampleDataCleared(cleared: boolean): void {
   }
 }
 
-export function isSampleDataCleared(): boolean {
+function isSampleDataCleared(): boolean {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       return localStorage.getItem(STORAGE_KEYS.SAMPLE_CLEARED) === 'true';
@@ -497,7 +497,7 @@ export function getDebtorBalance(debtorId: string, transactions: Transaction[]):
     }, 0);
 }
 
-export interface StatementItem {
+interface StatementItem {
   transaction: Transaction;
   runningBalance: number;
 }
@@ -876,7 +876,7 @@ let pendingRemoteAuditLogs: AuditLog[] = [];
 let remoteAuditPushTimer: ReturnType<typeof setTimeout> | null = null;
 const clientPushRetries = new Map<string, number>();
 
-export function flushPendingAuditLogs(useKeepAlive = false): void {
+function flushPendingAuditLogs(useKeepAlive = false): void {
   if (typeof window === 'undefined' || pendingRemoteAuditLogs.length === 0) return;
   const batch = pendingRemoteAuditLogs.splice(0, 50);
   if (remoteAuditPushTimer) {
@@ -982,7 +982,7 @@ function queueRemoteAuditLogPush(log: AuditLog): void {
   }
 }
 
-export function parseAuditTimestampMs(ts?: unknown, id?: string): number | null {
+function parseAuditTimestampMs(ts?: unknown, id?: string): number | null {
   if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
     return ts;
   }

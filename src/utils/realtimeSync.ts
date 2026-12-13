@@ -1,4 +1,4 @@
-export type SyncScope =
+type SyncScope =
   | 'all'
   | 'debtors'
   | 'transactions'
@@ -6,7 +6,7 @@ export type SyncScope =
   | 'settings'
   | 'logs';
 
-export interface SyncSignalEvent {
+interface SyncSignalEvent {
   revision: number;
   scope: SyncScope;
   debtorId?: string;
@@ -235,10 +235,6 @@ export function subscribeRealtimeStatus(callback: (status: RealtimeConnectionSta
   return () => {
     statusListeners.delete(callback);
   };
-}
-
-export function getRealtimeSyncStatus(): RealtimeConnectionStatus {
-  return { ...currentStatus };
 }
 
 export function publishLocalSyncSignal(scope: SyncScope = 'all', debtorId?: string): void {

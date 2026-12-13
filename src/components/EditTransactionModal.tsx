@@ -11,7 +11,6 @@ import {
   Save,
   Trash2,
   Users,
-  Loader2,
 } from 'lucide-react';
 import { Debtor, Transaction, TransactionType } from '../types';
 import { ThousandAmountInput } from './ThousandAmountInput';

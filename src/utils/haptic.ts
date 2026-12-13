@@ -3,7 +3,7 @@
  * Cung cấp cảm giác rung nhẹ vật lý khi người dùng tương tác trên thiết bị di động
  */
 
-export type HapticType =
+type HapticType =
   | 'light'
   | 'medium'
   | 'heavy'

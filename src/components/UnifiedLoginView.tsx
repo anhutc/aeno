@@ -4,7 +4,6 @@ import {
   Wallet,
   Eye,
   EyeOff,
-  RefreshCw,
   AlertCircle,
   KeyRound,
   ArrowRight,

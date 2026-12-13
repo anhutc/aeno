@@ -1,12 +1,12 @@
 import { Transaction, PartySplit, Debtor } from '../types';
 import { loadParties, loadDebtors, loadSettings } from './storage';
 
-export interface SplitParticipant {
+interface SplitParticipant {
   name: string;
   isCurrent: boolean;
 }
 
-export interface SplitBillDetails {
+interface SplitBillDetails {
   isSplit: boolean;
   partyName: string;
   totalAmount: number;
@@ -247,20 +247,6 @@ export function resolveSplitBillDetails(
     billImage,
     includeMe: resolvedIncludeMe,
   };
-}
-
-/**
- * Thống nhất thông tin hóa đơn (ảnh và tiêu đề hiển thị) giữa giao dịch Ăn chia và Ghi nợ thông thường
- */
-export function getResolvedBillInfo(
-  tx: Transaction,
-  splitDetails?: SplitBillDetails
-): { billImage?: string; billTitle: string } {
-  const billImage = tx.billImage || splitDetails?.billImage;
-  const billTitle = splitDetails?.isSplit
-    ? `Hóa đơn: ${splitDetails.partyName || 'Cuộc ăn chia'}`
-    : `Hóa đơn: ${tx.note || 'Chứng từ ghi nợ'}`;
-  return { billImage, billTitle };
 }
 
 /**

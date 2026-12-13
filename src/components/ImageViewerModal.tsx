@@ -8,7 +8,6 @@ import {
   RotateCw,
   Download,
   ExternalLink,
-  Loader2,
   AlertCircle,
   RefreshCw,
 } from 'lucide-react';

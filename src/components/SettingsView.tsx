@@ -13,9 +13,6 @@ import {
   EyeOff,
   MessageSquare,
   ArrowLeft,
-  Download,
-  Upload,
-  RotateCcw,
   Trash2,
   Phone,
   Building2,
@@ -29,25 +26,16 @@ import {
 import { AppSettings, Debtor, Transaction, PartySplit } from '../types';
 import { POPULAR_BANKS, generateVietQrUrl, formatVND } from '../utils/vietqr';
 import {
-  isBiometricsAvailable,
   isBiometricsEnrolled,
   registerBiometrics,
   disableBiometrics,
 } from '../utils/webauthn';
 import {
-  loadDebtors,
-  loadTransactions,
-  loadParties,
   loadSettings,
   getDebtorBalance,
   recordAuditLog,
 } from '../utils/storage';
-import {
-  apiUploadJsonToFirestore,
-  apiCleanOrphanTransactions,
-  getStoredOwnerToken,
-  getSheetsHeaders,
-} from '../utils/api';
+import { apiUploadJsonToFirestore } from '../utils/api';
 import { triggerHaptic } from '../utils/haptic';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ConfirmRestoreModal, RestorePayloadPreview } from './ConfirmRestoreModal';
@@ -149,16 +137,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const isSavingRef = useRef(false);
 
   // Sinh trắc học (FaceID / Touch ID)
-  const [canUseBiometrics, setCanUseBiometrics] = useState(false);
-  const [isBiometricEnrolled, setIsBiometricEnrolled] = useState(false);
+  const [isBiometricEnrolled, setIsBiometricEnrolled] = useState(() => isBiometricsEnrolled());
   const [isBiometricProcessing, setIsBiometricProcessing] = useState(false);
-
-  useEffect(() => {
-    isBiometricsAvailable().then((avail) => {
-      setCanUseBiometrics(avail);
-      setIsBiometricEnrolled(isBiometricsEnrolled());
-    });
-  }, []);
 
   const handleRegisterFaceId = async () => {
     setIsBiometricProcessing(true);
@@ -355,113 +335,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setFormData(norm);
       setSavedSnapshot(norm);
     }
-  };
-
-  const [isCleaningOrphans, setIsCleaningOrphans] = useState(false);
-
-  // Quét & Dọn Dẹp Giao Dịch Mồ Côi
-  const handleCleanOrphans = async () => {
-    setIsCleaningOrphans(true);
-    try {
-      const res = await apiCleanOrphanTransactions();
-      if (res.success) {
-        if (res.removedCount > 0) {
-          showToast(`Đã dọn dẹp ${res.removedCount} giao dịch mồ côi thành công!`, 'success');
-          handleDataReloadAndSync();
-        } else {
-          showToast('Dữ liệu hoàn hảo! Không có giao dịch rác hay mồ côi nào.', 'success');
-        }
-      } else {
-        showToast(res.message || 'Lỗi khi quét dữ liệu', 'error');
-      }
-    } catch {
-      showToast('Lỗi kết nối khi quét dọn dữ liệu', 'error');
-    } finally {
-      setIsCleaningOrphans(false);
-    }
-  };
-
-  // Export JSON backup - Đảm bảo lấy bản mới nhất từ Cloud / Server và lọc sạch rác
-  const handleExportData = async () => {
-    let activeDebtors = debtors && debtors.length > 0 ? debtors : loadDebtors();
-    let activeTransactions = transactions && transactions.length > 0 ? transactions : loadTransactions();
-    let activeParties = parties && parties.length > 0 ? parties : loadParties();
-
-    try {
-      const token = getStoredOwnerToken() || '';
-      const res = await fetch('/api/owner/data', {
-        headers: {
-          ...getSheetsHeaders(),
-          Authorization: `Bearer ${token}`,
-          'x-owner-token': token,
-        },
-      });
-      if (res.ok) {
-        const cloudData = await res.json();
-        if (cloudData.success && cloudData.sheetsConnected !== false) {
-          activeDebtors = cloudData.debtors || activeDebtors;
-          activeTransactions = cloudData.transactions || activeTransactions;
-          activeParties = cloudData.parties || activeParties;
-        }
-      }
-    } catch {
-      // fallback to state
-    }
-
-    // Filter out orphan transactions
-    const validDebtorIds = new Set(activeDebtors.map((d) => d.id));
-    const cleanTransactions = activeTransactions.filter((t) => validDebtorIds.has(t.debtorId));
-
-    const fullBackup = {
-      appName: formData.appTitle || 'OK Sổ Ghi Nợ',
-      schemaVersion: 3,
-      databaseId: 'google-sheets-cloud',
-      exportedAt: new Date().toISOString(),
-      stats: {
-        debtorsCount: activeDebtors.length,
-        transactionsCount: cleanTransactions.length,
-        partiesCount: activeParties.length,
-      },
-      debtors: activeDebtors,
-      transactions: cleanTransactions,
-      parties: activeParties,
-      settings: (() => {
-        // Tuyệt đối không đưa ownerPassword vào tệp sao lưu JSON xuất ra ngoài máy
-        // Mật khẩu quản lý được lưu trữ riêng trên Google Sheets Tab 5 (Settings)
-        const { ownerPassword, shareMessageTemplate, reminderMessageTemplate, ...cleanSettings } = formData as any;
-        return cleanSettings;
-      })(),
-    };
-
-    const blob = new Blob([JSON.stringify(fullBackup, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const filename = `so-no-cloud-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    recordAuditLog({
-      action: 'EXPORT_DATA',
-      actor: `Chủ Sổ (${formData.ownerName || 'Admin'})`,
-      title: 'Xuất tệp sao lưu toàn bộ JSON',
-      description: `Đã tải xuống tệp sao lưu JSON "${filename}" (${activeDebtors.length} người nợ, ${cleanTransactions.length} giao dịch, ${activeParties.length} cuộc vui; mật khẩu quản lý được ẩn an toàn).`,
-      beforeState: 'Dữ liệu hiện hành',
-      afterState: `Đã xuất tệp ${filename}`,
-      changes: [
-        { fieldLabel: 'Định dạng sao lưu', before: '-', after: 'JSON Schema v2' },
-        { fieldLabel: 'Dữ liệu đã xuất', before: '-', after: `${activeDebtors.length} người nợ · ${cleanTransactions.length} GD · ${activeParties.length} cuộc vui` },
-      ],
-      metadata: {
-        filename,
-        debtorsCount: activeDebtors.length,
-        transactionsCount: cleanTransactions.length,
-        partiesCount: activeParties.length,
-      },
-    });
-    showToast(`Đã xuất tệp sao lưu chuẩn Cloud (${activeDebtors.length} người nợ, ${cleanTransactions.length} giao dịch, mật khẩu quản lý được bảo mật riêng)!`, 'success');
   };
 
   const handleImportJsonFile = (e: React.ChangeEvent<HTMLInputElement>) => {

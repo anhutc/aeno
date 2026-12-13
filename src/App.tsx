@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
-import { RefreshCw, AlertCircle, LogOut, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { Debtor, Transaction, PartySplit, AppSettings, AuditLog } from './types';
 import {
   fetchOwnerData,

@@ -38,31 +38,3 @@ export const triggerSettledCelebration = () => {
   }
 };
 
-/**
- * Đại tiệc pháo hoa ăn mừng hoành tráng (khi tất toán toàn bộ sổ hoặc ngày thu nợ thành công)
- */
-export const triggerGrandCelebration = () => {
-  try {
-    const duration = 2000;
-    const animationEnd = Date.now() + duration;
-
-    const interval: any = setInterval(() => {
-      const timeLeft = animationEnd - Date.now();
-      if (timeLeft <= 0) {
-        return clearInterval(interval);
-      }
-      const particleCount = 40 * (timeLeft / duration);
-      confetti({
-        particleCount,
-        spread: 360,
-        startVelocity: 30,
-        ticks: 60,
-        origin: { x: Math.random(), y: Math.random() - 0.2 },
-        colors: ['#10b981', '#059669', '#34d399', '#f59e0b', '#fbbf24', '#06b6d4'],
-        zIndex: 99999,
-      });
-    }, 200);
-  } catch (e) {
-    console.error('Grand confetti error:', e);
-  }
-};

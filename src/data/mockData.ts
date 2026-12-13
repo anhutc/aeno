@@ -1,6 +1,5 @@
 import { Debtor, Transaction, PartySplit, AppSettings } from '../types.js';
 import {
-  DEFAULT_APP_TITLE,
   DEFAULT_APP_SUBTITLE,
   DEFAULT_SHARE_MESSAGE,
   DEFAULT_GUEST_ANNOUNCEMENT,

@@ -392,7 +392,7 @@ function verifyOwnerToken(token: string, currentOwnerPassword: string): boolean 
 
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(bucket: string, key: string, maxAttempts: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+function checkRateLimit(bucket: string, key: string, maxAttempts: number, _windowMs: number): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const compositeKey = `${bucket}:${key}`;
   const entry = rateLimitStore.get(compositeKey);

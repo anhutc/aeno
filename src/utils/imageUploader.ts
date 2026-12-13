@@ -10,7 +10,7 @@
 
 import { getStoredOwnerToken, getSheetsHeaders } from './api';
 
-export interface OptimizedImageResult {
+interface OptimizedImageResult {
   dataUrl: string;
   mimeType: string;
   originalSize: number;
@@ -20,7 +20,7 @@ export interface OptimizedImageResult {
 /**
  * Safely reads a File into a base64 DataURL with a strict timeout
  */
-export function readFileAsDataUrl(file: File, timeoutMs = 5000): Promise<string> {
+function readFileAsDataUrl(file: File, timeoutMs = 5000): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     let settled = false;
@@ -103,7 +103,7 @@ function loadImageElementWithTimeout(src: string, timeoutMs = 4000): Promise<HTM
  * - Converts to clean JPEG (quality 0.80) on a crisp white canvas
  * - Guarantees fast upload (< 300KB) while maintaining razor-sharp text legibility
  */
-export async function optimizeBillImageFile(
+async function optimizeBillImageFile(
   file: File,
   maxDimension = 1400
 ): Promise<OptimizedImageResult> {
@@ -345,14 +345,4 @@ export async function uploadBillImage(
 
   // 3. Guaranteed fallback: return the lightweight compressed dataUrl (~150KB)
   return uploadPayloadDataUrl;
-}
-
-export function isRemoteImageUrl(url?: string): boolean {
-  if (!url) return false;
-  return (
-    url.startsWith('/api/images/') ||
-    url.startsWith('/uploads/') ||
-    url.startsWith('http://') ||
-    url.startsWith('https://')
-  );
 }

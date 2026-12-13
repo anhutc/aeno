@@ -30,7 +30,6 @@ import {
   Sparkles,
   FileText,
   Check,
-  Loader2,
 } from 'lucide-react';
 import { Debtor, Transaction, TransactionType } from '../types';
 import { generateRandomPin as createAlphanumericPin } from '../utils/pinGenerator';

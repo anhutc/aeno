@@ -4,10 +4,10 @@
  * - Pure Google Apps Script Web App 5-Tab Cloud Database (Debtors, Transactions, Parties, Logs, Settings)
  */
 
-import { loadAuditLogs, recordAuditLog, loadSettings, saveSettings } from '../utils/storage';
+import { loadAuditLogs } from '../utils/storage';
 import { Debtor, Transaction, PartySplit, AppSettings, AuditLog } from '../types';
 
-export interface SyncDataPayload {
+interface SyncDataPayload {
   debtors: Debtor[];
   transactions: Transaction[];
   parties: PartySplit[];
@@ -15,25 +15,10 @@ export interface SyncDataPayload {
   auditLogs?: AuditLog[];
 }
 
-export interface SyncResult {
-  success: boolean;
-  spreadsheetId: string;
-  spreadsheetUrl: string;
-  title: string;
-  updatedAt: string;
-  summary: {
-    debtorsCount: number;
-    transactionsCount: number;
-    partiesCount: number;
-    auditLogsCount?: number;
-    totalActiveDebt: number;
-  };
-}
-
 /**
  * Helper to calculate debtor balance (Positive = owes me; Negative = I owe them)
  */
-export const calculateDebtorBalances = (debtors: Debtor[], transactions: Transaction[]) => {
+const calculateDebtorBalances = (debtors: Debtor[], transactions: Transaction[]) => {
   return debtors.map((d, index) => {
     const txs = transactions.filter((t) => t.debtorId === d.id);
     const totalAdd = txs.filter((t) => t.type === 'ADD').reduce((s, t) => s + (Number(t.amount) || 0), 0);
@@ -58,7 +43,7 @@ export const calculateDebtorBalances = (debtors: Debtor[], transactions: Transac
 /**
  * Convert internal log action string to friendly Vietnamese label
  */
-export function getLogActionFriendlyName(action: string): string {
+function getLogActionFriendlyName(action: string): string {
   switch (action) {
     case 'ADD_TRANSACTION': return 'Ghi nợ chi hộ (+)';
     case 'UPDATE_TRANSACTION': return 'Cập nhật / Thu nợ (-)';
@@ -187,16 +172,6 @@ export function exportGoogleSheetsCsvFile(payload: SyncDataPayload) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
-
-let autoSyncTimer: any = null;
-let isAutoSyncingActive = false;
-const autoSyncState = {
-  isAutoSyncing: false,
-  lastAutoSyncAt: undefined as string | undefined,
-  lastError: undefined as string | undefined,
-};
-
-export const getAutoSyncStatus = () => ({ ...autoSyncState });
 
 export const GOOGLE_APPS_SCRIPT_TEMPLATE = `// === GOOGLE APPS SCRIPT CSDL TOÀN PHẦN SỔ GHI NỢ AENO (v3 - 5 TAB + ẢNH DRIVE + NHẬT KÝ ĐA THIẾT BỊ) ===
 // Hướng dẫn triển khai / cập nhật (chỉ 1 phút):
@@ -937,137 +912,3 @@ function formatHeader(sheet, bgColor) {
   sheet.setFrozenRows(1);
 }
 `;
-
-/**
- * Sync entire database to Google Sheets via Apps Script Web App
- */
-export async function syncViaAppsScript(
-  payload: SyncDataPayload,
-  appsScriptUrl: string,
-  options?: { skipAuditLog?: boolean; recordManualLog?: boolean }
-): Promise<SyncResult> {
-  const url = appsScriptUrl.trim();
-  if (!url || !url.startsWith('https://script.google.com/')) {
-    throw new Error('Đường link Google Apps Script không hợp lệ. Đường link phải bắt đầu bằng https://script.google.com/macros/s/...');
-  }
-
-  const cleanPayload = {
-    action: 'SYNC_ALL',
-    ownerName: payload.settings.ownerName || 'Chủ Sổ',
-    timestamp: new Date().toISOString(),
-    debtors: payload.debtors,
-    transactions: payload.transactions,
-    parties: payload.parties,
-    settings: payload.settings,
-    auditLogs: payload.auditLogs || loadAuditLogs(),
-  };
-
-  await fetch(url, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body: JSON.stringify(cleanPayload),
-  });
-
-  const now = new Date().toISOString();
-  const logsCount = (payload.auditLogs || loadAuditLogs()).length;
-
-  return {
-    success: true,
-    spreadsheetId: 'apps_script',
-    spreadsheetUrl: payload.settings.googleSheetUrl || 'https://docs.google.com/spreadsheets',
-    title: `[AENO] Sổ Nợ & Đối Soát - ${payload.settings.ownerName || 'Chủ Sổ'}`,
-    updatedAt: now,
-    summary: {
-      debtorsCount: payload.debtors.length,
-      transactionsCount: payload.transactions.length,
-      partiesCount: payload.parties.length,
-      auditLogsCount: logsCount,
-      totalActiveDebt: 0,
-    },
-  };
-}
-
-/**
- * Triggers a debounced background sync to Google Sheets
- */
-export function triggerDebouncedAutoSync(
-  payload: SyncDataPayload,
-  onSyncComplete?: (result: SyncResult) => void
-) {
-  if (payload.settings?.autoSyncGoogleSheets === false) {
-    if (autoSyncTimer) {
-      clearTimeout(autoSyncTimer);
-      autoSyncTimer = null;
-    }
-    return;
-  }
-
-  const appsScriptUrl = payload.settings?.googleAppsScriptUrl?.trim();
-  if (!appsScriptUrl) {
-    return;
-  }
-
-  if (autoSyncTimer) {
-    clearTimeout(autoSyncTimer);
-  }
-
-  autoSyncTimer = setTimeout(async () => {
-    autoSyncTimer = null;
-    if (isAutoSyncingActive) {
-      triggerDebouncedAutoSync(payload, onSyncComplete);
-      return;
-    }
-
-    try {
-      isAutoSyncingActive = true;
-      autoSyncState.isAutoSyncing = true;
-      autoSyncState.lastError = undefined;
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('googlesheets-autosync-start'));
-      }
-
-      const result: SyncResult = await syncViaAppsScript(payload, appsScriptUrl, {
-        skipAuditLog: true,
-        recordManualLog: false,
-      });
-      try {
-        const currentSaved = loadSettings();
-        if (currentSaved) {
-          saveSettings({ ...currentSaved, lastGoogleSheetSyncAt: result.updatedAt });
-        }
-      } catch {
-        // ignore
-      }
-
-      autoSyncState.lastAutoSyncAt = result.updatedAt;
-      autoSyncState.isAutoSyncing = false;
-
-      if (onSyncComplete) {
-        onSyncComplete(result);
-      }
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('googlesheets-autosynced', { detail: result })
-        );
-      }
-    } catch (err: any) {
-      console.warn('Google Sheets auto-sync notice (non-fatal):', err?.message);
-      autoSyncState.isAutoSyncing = false;
-      autoSyncState.lastError = err?.message || 'Lỗi đồng bộ tự động';
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('googlesheets-autosync-error', { detail: { error: err } })
-        );
-      }
-    } finally {
-      isAutoSyncingActive = false;
-      autoSyncState.isAutoSyncing = false;
-    }
-  }, 500);
-}

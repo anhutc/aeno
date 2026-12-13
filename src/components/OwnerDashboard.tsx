@@ -27,7 +27,6 @@ import {
   Trash2,
   RefreshCw,
   Pencil,
-  Lock,
   Copy,
   Check,
   Filter,
@@ -36,10 +35,6 @@ import {
   List,
   Table as TableIcon,
   ArrowUpDown,
-  SlidersHorizontal,
-  ArrowDownWideNarrow,
-  ArrowUpNarrowWide,
-  Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -56,7 +51,6 @@ import { ConfirmDeletePartyModal } from './ConfirmDeletePartyModal';
 import { ConfirmDeleteTxModal } from './ConfirmDeleteTxModal';
 import { TransactionRow } from './TransactionRow';
 import { GroupedPartyRow } from './GroupedPartyRow';
-import { resolveSplitBillDetails } from '../utils/splitBillHelper';
 
 export type DisplayTransactionItem =
   | {

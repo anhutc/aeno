@@ -9,7 +9,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Copy, Check, QrCode, BookOpen, Share2 } from 'lucide-react';
+import { X, Copy, Check, BookOpen, Share2 } from 'lucide-react';
 import { Debtor, AppSettings } from '../types';
 import {
   getDebtorTemplateVariables,
@@ -36,8 +36,6 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
   settings,
 }) => {
   const [copiedAll, setCopiedAll] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedPass, setCopiedPass] = useState(false);
   useModalScrollLock(Boolean(isOpen && debtor));
 
   const vars = debtor
@@ -60,8 +58,6 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
         DEFAULT_LOOKUP_GUIDE
       )
     : '';
-
-  const directLink = vars?.url || '';
 
   const logGuideAction = (method: string) => {
     if (!debtor) return;
@@ -107,26 +103,6 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
       handleCopyAll();
     }
   };
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(directLink);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
-    logGuideAction('Sao chép đường link tra cứu');
-  };
-
-  const handleCopyPass = () => {
-    if (!debtor) return;
-    navigator.clipboard.writeText(debtor.pin);
-    setCopiedPass(true);
-    setTimeout(() => setCopiedPass(false), 2000);
-    logGuideAction('Sao chép mã PIN tra cứu');
-  };
-
-  // QR Code to open the link directly
-  const qrLinkUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-    directLink
-  )}`;
 
   return typeof document !== 'undefined'
     ? createPortal(

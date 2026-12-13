@@ -17,18 +17,18 @@ export interface SheetsDatabaseSchema {
   auditLogs?: AuditLog[];
 }
 
-export interface SheetsConnectionConfig {
+interface SheetsConnectionConfig {
   appsScriptUrl: string;
   googleSheetUrl?: string;
   source: 'env' | 'file' | 'override' | 'none';
 }
 
-export type SheetsErrorCode =
+type SheetsErrorCode =
   | 'SHEETS_NOT_CONFIGURED'
   | 'SHEETS_LEGACY_SCRIPT'
   | 'SHEETS_UNAVAILABLE';
 
-export class SheetsDbError extends Error {
+class SheetsDbError extends Error {
   code: SheetsErrorCode;
   constructor(code: SheetsErrorCode, message: string) {
     super(message);

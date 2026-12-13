@@ -9,7 +9,6 @@ import {
   Trash2,
   Calendar,
   Lock,
-  Clock,
 } from 'lucide-react';
 import { Debtor, Transaction, PartySplit } from '../types';
 import { formatVND } from '../utils/vietqr';

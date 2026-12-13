@@ -15,7 +15,6 @@ import {
   Users,
   Sparkles,
   Calendar,
-  Receipt,
   Rocket,
   UserPlus,
   Dices,
