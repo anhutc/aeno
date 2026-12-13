@@ -160,18 +160,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <AnimatePresence>
             {showGuideModal && (
               <div
-                className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
-                onClick={() => setShowGuideModal(false)}
+                className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
               >
+                <div
+                  aria-hidden="true"
+                  data-modal-scrim="true"
+                  onClick={() => setShowGuideModal(false)}
+                  className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+                />
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95, y: 12 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 12 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-3xl border border-slate-200 max-w-sm sm:max-w-md w-full shadow-2xl relative my-auto max-h-[85dvh] sm:max-h-[90vh] flex flex-col overflow-hidden shrink-0"
+                  className="relative z-10 pointer-events-auto bg-white rounded-3xl border border-slate-200 max-w-sm sm:max-w-md w-full shadow-2xl my-auto max-h-[85dvh] sm:max-h-[90vh] flex flex-col overflow-hidden shrink-0"
                 >
                   {/* Header cố định trên cùng - luôn luôn nhìn thấy rõ */}
-                  <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 bg-white shrink-0">
+                  <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 bg-white shrink-0 touch-none">
                     <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base">
                       <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                         <Smartphone className="w-4 h-4" />

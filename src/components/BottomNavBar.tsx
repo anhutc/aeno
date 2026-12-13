@@ -125,16 +125,21 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            onClick={() => setConfirmLogoutOpen(false)}
-            className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end justify-center p-3 overflow-hidden overscroll-none"
+            className="sm:hidden fixed inset-0 z-50 flex items-end justify-center p-3 overflow-hidden overscroll-none pointer-events-none"
           >
+            <div
+              aria-hidden="true"
+              data-modal-scrim="true"
+              onClick={() => setConfirmLogoutOpen(false)}
+              className="absolute inset-0 bg-slate-900/45 backdrop-blur-xs touch-none pointer-events-auto"
+            />
             <motion.div
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl p-5 space-y-4"
+              className="relative z-10 pointer-events-auto touch-none w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl p-5 space-y-4"
               style={{
                 paddingBottom: 'max(calc(env(safe-area-inset-bottom, 0px) + 16px), 20px)',
               }}

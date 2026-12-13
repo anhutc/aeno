@@ -854,36 +854,42 @@ export const ShareDebtorImageModal: React.FC<ShareDebtorImageModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      {/* KHUNG CAPTURE CHUẨN XUẤT ẢNH: Kích thước 590px, nằm trong DOM hợp lệ nhưng vô hình để xuất ảnh nét 100% */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '590px',
-          opacity: 0,
-          pointerEvents: 'none',
-          zIndex: -10,
-        }}
-      >
-        <div ref={captureCardRef}>
-          {renderCardContent()}
-        </div>
-      </div>
+          className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
+        >
+          <div
+            aria-hidden="true"
+            data-modal-scrim="true"
+            onClick={onClose}
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+          />
+          {/* KHUNG CAPTURE CHUẨN XUẤT ẢNH: Kích thước 590px, nằm trong DOM hợp lệ nhưng vô hình để xuất ảnh nét 100% */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '590px',
+              opacity: 0,
+              pointerEvents: 'none',
+              zIndex: -10,
+            }}
+          >
+            <div ref={captureCardRef}>
+              {renderCardContent()}
+            </div>
+          </div>
 
-      {/* MODAL GIAO DIỆN CHÍNH */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 12 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto flex flex-col max-h-[96vh] h-[92vh] sm:h-auto"
-      >
-        {/* Header Modal Gọn Gàng - Sáng & Tinh tế */}
-        <div className="px-4 py-3 bg-slate-50 text-slate-900 flex items-center justify-between shrink-0 border-b border-slate-200">
+          {/* MODAL GIAO DIỆN CHÍNH */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 pointer-events-auto bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto flex flex-col max-h-[96vh] h-[92vh] sm:h-auto"
+          >
+            {/* Header Modal Gọn Gàng - Sáng & Tinh tế */}
+            <div className="px-4 py-3 bg-slate-50 text-slate-900 flex items-center justify-between shrink-0 border-b border-slate-200 touch-none">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-4 h-4" />

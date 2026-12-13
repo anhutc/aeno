@@ -2,20 +2,32 @@ import { useEffect } from 'react';
 
 let activeModalLockCount = 0;
 
-interface SavedElementStyles {
+interface SavedContainerState {
   overflow: string;
   overflowY: string;
   overflowX: string;
   overscrollBehavior: string;
   touchAction: string;
+  scrollTop: number;
 }
 
-let savedMainStyles: SavedElementStyles | null = null;
-let savedStartupStyles: SavedElementStyles | null = null;
+interface SavedBodyState {
+  overflow: string;
+  overscrollBehavior: string;
+  position: string;
+  top: string;
+  left: string;
+  right: string;
+  bottom: string;
+  width: string;
+  height: string;
+}
+
+let savedMainState: SavedContainerState | null = null;
+let savedStartupState: SavedContainerState | null = null;
 let savedHtmlOverflow: string | null = null;
 let savedHtmlOverscroll: string | null = null;
-let savedBodyOverflow: string | null = null;
-let savedBodyOverscroll: string | null = null;
+let savedBodyState: SavedBodyState | null = null;
 let focusResetTimer: number | null = null;
 
 let lastTouchY = 0;
@@ -68,7 +80,8 @@ function canConsumeScrollDelta(target: HTMLElement | null, deltaX: number, delta
       el === document.body ||
       el === document.documentElement ||
       el.id === 'main-scroll-container' ||
-      el.id === 'startup-scroll-container'
+      el.id === 'startup-scroll-container' ||
+      el.hasAttribute('data-modal-scrim')
     ) {
       return false;
     }
@@ -139,7 +152,6 @@ function handleTouchMove(e: TouchEvent) {
 
 function handleWheel(e: WheelEvent) {
   const target = getTargetElement(e.target);
-  // Wheel deltaY > 0 scrolls down (equivalent to upward finger drag deltaY < 0)
   const fingerDeltaX = -e.deltaX;
   const fingerDeltaY = -e.deltaY;
 
@@ -152,16 +164,17 @@ function handleWheel(e: WheelEvent) {
   }
 }
 
-function lockContainer(id: (typeof SCROLL_CONTAINER_IDS)[number]): SavedElementStyles | null {
+function lockContainer(id: (typeof SCROLL_CONTAINER_IDS)[number]): SavedContainerState | null {
   const el = document.getElementById(id);
   if (!el) return null;
 
-  const saved: SavedElementStyles = {
+  const saved: SavedContainerState = {
     overflow: el.style.overflow,
     overflowY: el.style.overflowY,
     overflowX: el.style.overflowX,
     overscrollBehavior: el.style.overscrollBehavior,
     touchAction: el.style.touchAction,
+    scrollTop: el.scrollTop,
   };
 
   el.style.overflow = 'hidden';
@@ -173,7 +186,7 @@ function lockContainer(id: (typeof SCROLL_CONTAINER_IDS)[number]): SavedElementS
   return saved;
 }
 
-function restoreContainer(id: (typeof SCROLL_CONTAINER_IDS)[number], saved: SavedElementStyles | null) {
+function restoreContainer(id: (typeof SCROLL_CONTAINER_IDS)[number], saved: SavedContainerState | null) {
   const el = document.getElementById(id);
   if (!el) return;
 
@@ -182,11 +195,14 @@ function restoreContainer(id: (typeof SCROLL_CONTAINER_IDS)[number], saved: Save
   el.style.overflowX = saved?.overflowX ?? '';
   el.style.overscrollBehavior = saved?.overscrollBehavior ?? '';
   el.style.touchAction = saved?.touchAction ?? '';
+  if (saved && el.scrollTop !== saved.scrollTop) {
+    el.scrollTop = saved.scrollTop;
+  }
 }
 
 /**
  * Locks background app scrolling (`#main-scroll-container`, `#startup-scroll-container`, `html`, `body`)
- * and blocks iOS Safari / Android PWA touch-scroll chaining while any modal is open.
+ * and blocks iOS Safari / Android PWA touch-scroll chaining & viewport rubber-band while any modal is open.
  */
 export function useModalScrollLock(isOpen: boolean): void {
   useEffect(() => {
@@ -195,18 +211,38 @@ export function useModalScrollLock(isOpen: boolean): void {
     activeModalLockCount += 1;
 
     if (activeModalLockCount === 1) {
-      savedMainStyles = lockContainer('main-scroll-container');
-      savedStartupStyles = lockContainer('startup-scroll-container');
+      savedMainState = lockContainer('main-scroll-container');
+      savedStartupState = lockContainer('startup-scroll-container');
 
-      savedHtmlOverflow = document.documentElement.style.overflow;
-      savedHtmlOverscroll = document.documentElement.style.overscrollBehavior;
-      savedBodyOverflow = document.body.style.overflow;
-      savedBodyOverscroll = document.body.style.overscrollBehavior;
+      const htmlStyle = document.documentElement.style;
+      const bodyStyle = document.body.style;
 
-      document.documentElement.style.overflow = 'hidden';
-      document.documentElement.style.overscrollBehavior = 'none';
-      document.body.style.overflow = 'hidden';
-      document.body.style.overscrollBehavior = 'none';
+      savedHtmlOverflow = htmlStyle.overflow;
+      savedHtmlOverscroll = htmlStyle.overscrollBehavior;
+      savedBodyState = {
+        overflow: bodyStyle.overflow,
+        overscrollBehavior: bodyStyle.overscrollBehavior,
+        position: bodyStyle.position,
+        top: bodyStyle.top,
+        left: bodyStyle.left,
+        right: bodyStyle.right,
+        bottom: bodyStyle.bottom,
+        width: bodyStyle.width,
+        height: bodyStyle.height,
+      };
+
+      htmlStyle.overflow = 'hidden';
+      htmlStyle.overscrollBehavior = 'none';
+
+      bodyStyle.overflow = 'hidden';
+      bodyStyle.overscrollBehavior = 'none';
+      bodyStyle.position = 'fixed';
+      bodyStyle.top = '0';
+      bodyStyle.left = '0';
+      bodyStyle.right = '0';
+      bodyStyle.bottom = '0';
+      bodyStyle.width = '100%';
+      bodyStyle.height = '100%';
 
       document.addEventListener('touchstart', handleTouchStart, { passive: true, capture: true });
       document.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true });
@@ -231,20 +267,30 @@ export function useModalScrollLock(isOpen: boolean): void {
         window.removeEventListener('focusout', handleFocusOut, true);
         window.visualViewport?.removeEventListener('resize', handleVisualViewportResize);
 
-        restoreContainer('main-scroll-container', savedMainStyles);
-        restoreContainer('startup-scroll-container', savedStartupStyles);
+        const htmlStyle = document.documentElement.style;
+        const bodyStyle = document.body.style;
 
-        document.documentElement.style.overflow = savedHtmlOverflow ?? '';
-        document.documentElement.style.overscrollBehavior = savedHtmlOverscroll ?? '';
-        document.body.style.overflow = savedBodyOverflow ?? '';
-        document.body.style.overscrollBehavior = savedBodyOverscroll ?? '';
+        htmlStyle.overflow = savedHtmlOverflow ?? '';
+        htmlStyle.overscrollBehavior = savedHtmlOverscroll ?? '';
 
-        savedMainStyles = null;
-        savedStartupStyles = null;
+        bodyStyle.overflow = savedBodyState?.overflow ?? '';
+        bodyStyle.overscrollBehavior = savedBodyState?.overscrollBehavior ?? '';
+        bodyStyle.position = savedBodyState?.position ?? '';
+        bodyStyle.top = savedBodyState?.top ?? '';
+        bodyStyle.left = savedBodyState?.left ?? '';
+        bodyStyle.right = savedBodyState?.right ?? '';
+        bodyStyle.bottom = savedBodyState?.bottom ?? '';
+        bodyStyle.width = savedBodyState?.width ?? '';
+        bodyStyle.height = savedBodyState?.height ?? '';
+
+        restoreContainer('main-scroll-container', savedMainState);
+        restoreContainer('startup-scroll-container', savedStartupState);
+
+        savedMainState = null;
+        savedStartupState = null;
         savedHtmlOverflow = null;
         savedHtmlOverscroll = null;
-        savedBodyOverflow = null;
-        savedBodyOverscroll = null;
+        savedBodyState = null;
 
         resetViewportOffset();
       }

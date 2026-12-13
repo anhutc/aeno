@@ -250,14 +250,17 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
             {debtor && (
               <div
                 id="debtor-detail-modal-backdrop"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) {
+                className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
+              >
+                <div
+                  aria-hidden="true"
+                  data-modal-scrim="true"
+                  onClick={() => {
                     triggerHaptic('selection');
                     onClose();
-                  }
-                }}
-                className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-              >
+                  }}
+                  className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+                />
                 <motion.div
                   id="debtor-detail-modal-card"
                   drag="y"
@@ -275,7 +278,7 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="bg-white w-full max-w-2xl rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[92vh] flex flex-col shrink-0"
+                  className="relative z-10 pointer-events-auto bg-white w-full max-w-2xl rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[92vh] flex flex-col shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
               {/* Mobile Drag Pill Handle */}
@@ -287,7 +290,7 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
               </div>
 
           {/* Header - Sáng & Tinh tế */}
-          <div className="bg-slate-50 text-slate-900 px-5 sm:px-6 py-4 flex items-center justify-between shrink-0 border-b border-slate-200">
+          <div className="bg-slate-50 text-slate-900 px-5 sm:px-6 py-4 flex items-center justify-between shrink-0 border-b border-slate-200 touch-none">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-emerald-100 border border-emerald-200 flex items-center justify-center font-bold text-emerald-800 text-lg shadow-2xs">
                 {debtor.name.charAt(0).toUpperCase()}
@@ -906,14 +909,20 @@ export const DebtorDetailModal: React.FC<DebtorDetailModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
           >
+            <div
+              aria-hidden="true"
+              data-modal-scrim="true"
+              onClick={() => setDeletingTxId(null)}
+              className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+            />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ duration: 0.2 }}
-              className="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 overflow-hidden p-5 space-y-4"
+              className="relative z-10 pointer-events-auto touch-none bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 overflow-hidden p-5 space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">

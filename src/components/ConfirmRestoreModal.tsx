@@ -52,11 +52,18 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
     ? createPortal(
         <div
           id="confirm-restore-modal-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none pointer-events-none"
         >
           <div
+            aria-hidden="true"
+            data-modal-scrim="true"
+            onClick={() => { if (!isRestoring) onClose(); }}
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+          />
+          <div
             id="confirm-restore-modal-card"
-            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150 relative flex flex-col max-h-[90dvh] sm:max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 pointer-events-auto bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150 flex flex-col max-h-[90dvh] sm:max-h-[90vh]"
           >
         {/* Header */}
         <div className="bg-emerald-700 text-white px-6 py-4 flex items-center justify-between shrink-0">

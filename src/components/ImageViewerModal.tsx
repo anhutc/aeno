@@ -100,20 +100,25 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 select-none overflow-hidden overscroll-none"
-              onClick={onClose}
+              className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 select-none overflow-hidden overscroll-none pointer-events-none"
             >
+              <div
+                aria-hidden="true"
+                data-modal-scrim="true"
+                onClick={onClose}
+                className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs touch-none pointer-events-auto"
+              />
               <motion.div
                 id="image-viewer-modal-content"
                 initial={{ opacity: 0, scale: 0.95, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 12 }}
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="relative max-w-4xl w-full max-h-[96vh] h-[92vh] bg-white border border-slate-200 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+                className="relative z-10 pointer-events-auto max-w-4xl w-full max-h-[96vh] h-[92vh] bg-white border border-slate-200 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Top Bar */}
-                <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/90 shrink-0 text-slate-800">
+                <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/90 shrink-0 text-slate-800 touch-none">
                   <div className="flex items-center gap-2.5 min-w-0 font-semibold text-xs sm:text-sm">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-2xs"></span>
                     <span className="truncate text-slate-900">{title}</span>

@@ -59,11 +59,18 @@ export const ConfirmClearSampleModal: React.FC<ConfirmClearSampleModalProps> = (
     ? createPortal(
         <div
           id="confirm-clear-modal-backdrop"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150 overflow-hidden overscroll-none pointer-events-none"
         >
           <div
+            aria-hidden="true"
+            data-modal-scrim="true"
+            onClick={handleClose}
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+          />
+          <div
             id="confirm-clear-modal-card"
-            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150 relative"
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 pointer-events-auto touch-none bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
           >
         {/* Header */}
         <div className="bg-rose-600 text-white px-6 py-4 flex items-center justify-between shrink-0">

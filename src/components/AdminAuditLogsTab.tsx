@@ -1708,17 +1708,20 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
           <AnimatePresence>
             {showClearConfirm && (
               <div
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setShowClearConfirm(false);
-                }}
-                className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overflow-hidden overscroll-none"
+                className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-hidden overscroll-none pointer-events-none"
               >
+                <div
+                  aria-hidden="true"
+                  data-modal-scrim="true"
+                  onClick={() => setShowClearConfirm(false)}
+                  className="absolute inset-0 bg-black/50 backdrop-blur-xs touch-none pointer-events-auto"
+                />
                 <motion.div
                   initial={{ scale: 0.95, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   exit={{ scale: 0.95, opacity: 0 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 text-center space-y-4"
+                  className="relative z-10 pointer-events-auto touch-none bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 text-center space-y-4"
                 >
                   <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
                     <Trash2 className="w-6 h-6" />

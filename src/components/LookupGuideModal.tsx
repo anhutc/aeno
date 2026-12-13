@@ -114,22 +114,25 @@ export const LookupGuideModal: React.FC<LookupGuideModalProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) onClose();
-              }}
-              className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
+              className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
             >
+              <div
+                aria-hidden="true"
+                data-modal-scrim="true"
+                onClick={onClose}
+                className="absolute inset-0 bg-slate-900/25 backdrop-blur-xs touch-none pointer-events-auto"
+              />
               <motion.div
                 id="lookup-guide-modal-card"
                 initial={{ opacity: 0, scale: 0.95, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 12 }}
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
+                className="relative z-10 pointer-events-auto bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
                 onClick={(e) => e.stopPropagation()}
               >
             {/* Header - Sáng & Tinh tế */}
-            <div className="bg-slate-50 text-slate-900 px-5 sm:px-6 py-4 flex items-center justify-between shrink-0 border-b border-slate-200">
+            <div className="bg-slate-50 text-slate-900 px-5 sm:px-6 py-4 flex items-center justify-between shrink-0 border-b border-slate-200 touch-none">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0 shadow-2xs">
                   <BookOpen className="w-4 h-4" />

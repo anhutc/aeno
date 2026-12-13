@@ -59,16 +59,23 @@ export const ConfirmDeleteDebtorModal: React.FC<ConfirmDeleteDebtorModalProps> =
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
+              className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
             >
-          <motion.div
-            id="confirm-delete-debtor-card"
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ duration: 0.2 }}
-            className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden relative"
-          >
+              <div
+                aria-hidden="true"
+                data-modal-scrim="true"
+                onClick={onClose}
+                className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+              />
+              <motion.div
+                id="confirm-delete-debtor-card"
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                transition={{ duration: 0.2 }}
+                onClick={(e) => e.stopPropagation()}
+                className="relative z-10 pointer-events-auto touch-none bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+              >
             {/* Header */}
             <div className="bg-rose-600 text-white px-5 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">

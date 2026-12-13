@@ -1395,11 +1395,14 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
           <AnimatePresence>
             {showQrModal && (
               <div
-                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setShowQrModal(false);
-                }}
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
               >
+                <div
+                  aria-hidden="true"
+                  data-modal-scrim="true"
+                  onClick={() => setShowQrModal(false)}
+                  className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+                />
                 <motion.div
                   drag="y"
                   dragControls={qrDragControls}
@@ -1417,7 +1420,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
+                  className="relative z-10 pointer-events-auto bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
                 >
                   {/* Mobile Drag Handle */}
                   <div
@@ -1428,7 +1431,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   </div>
 
                   {/* Fixed Header */}
-                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
+                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0 touch-none">
                     <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
                       <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                         <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1580,11 +1583,14 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
           <AnimatePresence>
             {showContactModal && (
               <div
-                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-hidden overscroll-none"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setShowContactModal(false);
-                }}
+                className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
               >
+                <div
+                  aria-hidden="true"
+                  data-modal-scrim="true"
+                  onClick={() => setShowContactModal(false)}
+                  className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+                />
                 <motion.div
                   drag="y"
                   dragControls={contactDragControls}
@@ -1602,7 +1608,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 20 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl relative max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
+                  className="relative z-10 pointer-events-auto bg-white rounded-t-[28px] sm:rounded-3xl border border-slate-200/90 max-w-md w-full shadow-2xl max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shrink-0"
                 >
                   {/* Mobile Drag Handle */}
                   <div
@@ -1613,7 +1619,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                   </div>
 
                   {/* Header */}
-                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
+                  <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0 touch-none">
                     <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm sm:text-base uppercase">
                       <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                         <Phone className="w-4 h-4 sm:w-5 sm:h-5" />

@@ -722,11 +722,14 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
           {isOpen && (
             <div
               id="split-bill-modal-backdrop"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) onClose();
-              }}
-              className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/35 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
+              className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none pointer-events-none"
             >
+              <div
+                aria-hidden="true"
+                data-modal-scrim="true"
+                onClick={onClose}
+                className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs touch-none pointer-events-auto"
+              />
               <motion.div
                 id="split-bill-modal-card"
                 drag="y"
@@ -743,7 +746,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 20 }}
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-white w-full sm:max-w-lg rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[90vh] flex flex-col shrink-0"
+                className="relative z-10 pointer-events-auto bg-white w-full sm:max-w-lg rounded-t-[32px] sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[90dvh] sm:max-h-[90vh] flex flex-col shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >
             {/* Mobile Drag Pill Handle (only drag from here so inner form scrolls smoothly) */}
@@ -755,7 +758,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
             </div>
 
             {/* Header */}
-            <div className="px-5 sm:px-6 pt-1 sm:pt-5 pb-4 flex items-center justify-between shrink-0 border-b border-slate-100 bg-white">
+            <div className="px-5 sm:px-6 pt-1 sm:pt-5 pb-4 flex items-center justify-between shrink-0 border-b border-slate-100 bg-white touch-none">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0 shadow-xs">
                   <Sparkles className="w-5 h-5" />
